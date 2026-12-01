@@ -49,6 +49,7 @@ class GameState {
   });
 
   bool get isTutorial => difficulty == DifficultyLevel.tutorial;
+  bool get isHard => difficulty == DifficultyLevel.hard;
 
   Color get themeAccentColor {
     switch (activeTheme) {

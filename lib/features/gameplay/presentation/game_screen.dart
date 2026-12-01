@@ -2,17 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/constants/app_colors.dart';
 import '../../../core/services/audio_service.dart';
-import '../../../core/services/auth_service.dart';
 import '../../../core/services/haptic_service.dart';
-import '../../../main.dart';
-import '../../auth/presentation/login_screen.dart';
-import '../../daily_blitz/presentation/daily_blitz_dialog.dart';
 import '../../diagnostic/presentation/post_match_dialog.dart';
 import '../../diagnostic/presentation/quick_reference_sheet.dart';
-import '../../leaderboard/presentation/leaderboard_screen.dart';
-import '../../pvp_battle/presentation/pvp_screen.dart';
-import '../../shop/presentation/achievements_screen.dart';
-import '../../shop/presentation/shop_screen.dart';
 import '../domain/game_state.dart';
 import '../providers/game_provider.dart';
 import 'widgets/tutorial_dialog.dart';
@@ -31,12 +23,12 @@ class _GameScreenState extends ConsumerState<GameScreen> {
   @override
   void initState() {
     super.initState();
-    AudioService.playBGM();
+    AudioService.ensureBGMStarted();
   }
 
   void _triggerFlash() {
     setState(() => _isFlashing = true);
-    Future.delayed(const Duration(milliseconds: 300), () {
+    Future.delayed(const Duration(milliseconds: 280), () {
       if (mounted) {
         setState(() => _isFlashing = false);
       }
@@ -52,13 +44,52 @@ class _GameScreenState extends ConsumerState<GameScreen> {
   }
 
   String _getTutorialHint(GameState state, int currentSum) {
+    final diff = state.targetValue - currentSum;
+    final statusText = diff > 0
+        ? 'Kurang $diff lagi'
+        : (diff == 0 ? 'Pas!' : 'Kelebihan ${-diff}');
+
     if (state.numberSystem == NumberSystem.hexadecimal) {
       final hexStr = state.targetValue.toRadixString(16).toUpperCase();
-      return 'Petunjuk Hex: 0x$hexStr = ${state.targetValue} Desimal  |  Bit Aktif: $currentSum\n'
-          'Ingat: A=10, B=11, C=12, D=13, E=14, F=15';
+      return 'Arti 0x$hexStr = ${state.targetValue}  |  Pilihanmu: $currentSum ($statusText)\n'
+          'Kunci Huruf Hex: A=10, B=11, C=12, D=13, E=14, F=15';
     }
-    return 'Petunjuk Desimal: Jumlahkan bobot pintu bernilai 1 hingga = ${state.targetValue}\n'
-        'Total Bit Aktif Saat Ini: $currentSum';
+    return 'Target: ${state.targetValue}  |  Jumlah Pilihanmu: $currentSum ($statusText)\n'
+        'Nyalakan pintu (1) yang angkanya jika dijumlahkan = ${state.targetValue}';
+  }
+
+  IconData? _getPowerIcon(PowerType power) {
+    switch (power) {
+      case PowerType.superTime:
+        return Icons.bolt;
+      case PowerType.freezeTime:
+        return Icons.ac_unit;
+      case PowerType.doubleScore:
+        return Icons.looks_two;
+      case PowerType.shield:
+        return Icons.shield;
+      case PowerType.ultimate:
+        return Icons.workspace_premium;
+      case PowerType.none:
+        return null;
+    }
+  }
+
+  Color _getPowerColor(PowerType power) {
+    switch (power) {
+      case PowerType.superTime:
+        return AppColors.accentYellow;
+      case PowerType.freezeTime:
+        return Colors.cyanAccent;
+      case PowerType.doubleScore:
+        return Colors.purpleAccent;
+      case PowerType.shield:
+        return Colors.blueAccent;
+      case PowerType.ultimate:
+        return Colors.orangeAccent;
+      case PowerType.none:
+        return Colors.transparent;
+    }
   }
 
   @override
@@ -67,6 +98,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     final gameNotifier = ref.read(gameProvider.notifier);
     final accentColor = gameState.themeAccentColor;
     final currentSum = gameNotifier.getCurrentBitSum();
+    final isHex = gameState.numberSystem == NumberSystem.hexadecimal;
 
     ref.listen(gameProvider, (previous, next) {
       if (previous != null && next.score > previous.score) {
@@ -87,632 +119,442 @@ class _GameScreenState extends ConsumerState<GameScreen> {
       }
     });
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: AppColors.surface,
-        title: Text(
-          'BINARY BLITZ',
-          style: TextStyle(
-            color: accentColor,
-            fontWeight: FontWeight.bold,
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) {
+          gameNotifier.stopGame();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(
+          backgroundColor: AppColors.surface,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back, color: Colors.white),
+            tooltip: 'Kembali ke Lobby',
+            onPressed: () {
+              gameNotifier.stopGame();
+              Navigator.pop(context);
+            },
           ),
-        ),
-        centerTitle: false,
-        elevation: 0,
-        actions: [
-          IconButton(
-            icon: Icon(
-              _isMuted ? Icons.volume_off : Icons.volume_up,
-              color: accentColor,
+          title: Text(
+            '${isHex ? "HEXADESIMAL" : "DESIMAL"} • ${gameState.difficulty.name.toUpperCase()}',
+            style: TextStyle(
+              color: isHex ? AppColors.accentYellow : accentColor,
+              fontWeight: FontWeight.bold,
+              fontSize: 15,
             ),
-            tooltip: 'Mute/Unmute',
-            onPressed: () async {
-              await AudioService.toggleMute();
-              setState(() => _isMuted = AudioService.isMuted);
-            },
           ),
-          IconButton(
-            icon: Icon(Icons.help_outline, color: accentColor),
-            tooltip: 'Panduan Singkat',
-            onPressed: () => TutorialDialog.show(context),
-          ),
-          IconButton(
-            icon: const Icon(Icons.menu_book_outlined,
-                color: AppColors.secondaryNeon),
-            tooltip: 'Quick Reference',
-            onPressed: () {
-              showModalBottomSheet(
-                context: context,
-                isScrollControlled: true,
-                backgroundColor: Colors.transparent,
-                builder: (context) => const QuickReferenceSheet(),
-              );
-            },
-          ),
-          IconButton(
-            icon: const Icon(Icons.shopping_cart_outlined,
-                color: AppColors.accentYellow),
-            tooltip: 'Shop',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => const ShopScreen()),
-              );
-            },
-          ),
-          IconButton(
-            icon: const Icon(Icons.logout, color: Colors.white60),
-            tooltip: 'Ganti Akun',
-            onPressed: () async {
-              if (!isFirebaseInitialized) {
-                Navigator.pushReplacement(
-                  context,
-                  MaterialPageRoute(builder: (context) => const LoginScreen()),
+          actions: [
+            IconButton(
+              icon: Icon(
+                _isMuted ? Icons.volume_off : Icons.volume_up,
+                color: accentColor,
+              ),
+              onPressed: () async {
+                await AudioService.toggleMute();
+                setState(() => _isMuted = AudioService.isMuted);
+              },
+            ),
+            IconButton(
+              icon: Icon(Icons.help_outline, color: accentColor),
+              tooltip: 'Cara Bermain',
+              onPressed: () async {
+                gameNotifier.pauseTimer();
+                await showDialog(
+                  context: context,
+                  builder: (context) => const TutorialDialog(),
                 );
-                return;
-              }
-              await AuthService().signOut();
-            },
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          color: _isFlashing
-              ? accentColor.withValues(alpha: 0.2)
-              : Colors.transparent,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _CategoryTab(
-                            label: 'DESIMAL',
-                            subtitle: 'Basis 10 → Biner',
-                            icon: Icons.pin,
-                            isSelected: gameState.numberSystem ==
-                                NumberSystem.decimal,
-                            activeColor: accentColor,
-                            onTap: () => gameNotifier
-                                .setNumberSystem(NumberSystem.decimal),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _CategoryTab(
-                            label: 'HEXADESIMAL',
-                            subtitle: 'Basis 16 → Biner',
-                            icon: Icons.hexagon_outlined,
-                            isSelected: gameState.numberSystem ==
-                                NumberSystem.hexadecimal,
-                            activeColor: AppColors.accentYellow,
-                            onTap: () => gameNotifier
-                                .setNumberSystem(NumberSystem.hexadecimal),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Expanded(
-                          child: _ModeChip(
-                            label: 'TUTORIAL',
-                            isSelected: gameState.difficulty ==
-                                DifficultyLevel.tutorial,
-                            activeColor: Colors.greenAccent,
-                            onTap: () => gameNotifier
-                                .setDifficulty(DifficultyLevel.tutorial),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: _ModeChip(
-                            label: 'NORMAL',
-                            isSelected: gameState.difficulty ==
-                                DifficultyLevel.normal,
-                            activeColor: accentColor,
-                            onTap: () => gameNotifier
-                                .setDifficulty(DifficultyLevel.normal),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: _ModeChip(
-                            label: 'HARD',
-                            isSelected:
-                                gameState.difficulty == DifficultyLevel.hard,
-                            activeColor: Colors.redAccent,
-                            onTap: () => gameNotifier
-                                .setDifficulty(DifficultyLevel.hard),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    _NavButton(
-                      icon: Icons.calendar_today,
-                      label: 'Daily',
-                      color: accentColor,
-                      onTap: () {
-                        showDialog(
-                          context: context,
-                          builder: (context) => DailyBlitzDialog(
-                            streakDays: gameState.streakDays,
-                          ),
-                        );
-                      },
-                    ),
-                    _NavButton(
-                      icon: Icons.leaderboard,
-                      label: 'Rank',
-                      color: accentColor,
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const LeaderboardScreen(),
-                          ),
-                        );
-                      },
-                    ),
-                    _NavButton(
-                      icon: Icons.sports_esports,
-                      label: 'PvP',
-                      color: accentColor,
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const PvpScreen(),
-                          ),
-                        );
-                      },
-                    ),
-                    _NavButton(
-                      icon: Icons.emoji_events,
-                      label: 'Badges',
-                      color: accentColor,
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const AchievementsScreen(),
-                          ),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-                Column(
-                  children: [
-                    if (gameState.isTutorial)
-                      Container(
-                        width: double.infinity,
-                        margin: const EdgeInsets.only(bottom: 6),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: Colors.greenAccent.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                              color: Colors.greenAccent.withValues(alpha: 0.5)),
-                        ),
-                        child: Text(
-                          _getTutorialHint(gameState, currentSum),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Colors.greenAccent,
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
+                gameNotifier.resumeTimer();
+              },
+            ),
+            IconButton(
+              icon: const Icon(Icons.menu_book_outlined,
+                  color: AppColors.secondaryNeon),
+              tooltip: 'Kamus Konversi',
+              onPressed: () async {
+                gameNotifier.pauseTimer();
+                await showModalBottomSheet(
+                  context: context,
+                  isScrollControlled: true,
+                  backgroundColor: Colors.transparent,
+                  builder: (context) => const QuickReferenceSheet(),
+                );
+                gameNotifier.resumeTimer();
+              },
+            ),
+          ],
+        ),
+        body: SafeArea(
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            color: _isFlashing
+                ? accentColor.withValues(alpha: 0.18)
+                : Colors.transparent,
+            child: Padding(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 14.0, vertical: 12),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  // 1. Kartu Skor, Total Koin, Waktu
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      _InfoCard(
+                        label: 'SKOR',
+                        value: '${gameState.score}',
+                        color: accentColor,
                       ),
-                    if (gameState.activePowerMessage != null)
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        margin: const EdgeInsets.only(bottom: 6),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: accentColor.withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: accentColor),
-                        ),
-                        child: Text(
-                          gameState.activePowerMessage!,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: accentColor,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
-                          ),
-                        ),
+                      _InfoCard(
+                        label: 'TOTAL KOIN',
+                        value: '${gameState.coins}',
+                        color: AppColors.accentYellow,
                       ),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        if (gameState.shieldCount > 0)
-                          Container(
-                            margin: const EdgeInsets.symmetric(horizontal: 4),
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: Colors.blueAccent.withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: Colors.blueAccent),
+                      _InfoCard(
+                        label: 'WAKTU',
+                        value: gameState.isTutorial
+                            ? '∞'
+                            : (gameState.isFrozen
+                                ? 'FROZEN'
+                                : '${gameState.remainingSeconds}s'),
+                        color: gameState.isTutorial
+                            ? Colors.greenAccent
+                            : (gameState.isFrozen
+                                ? Colors.cyanAccent
+                                : gameState.remainingSeconds <= 10
+                                    ? Colors.redAccent
+                                    : AppColors.secondaryNeon),
+                      ),
+                    ],
+                  ),
+
+                  // 2. Indikator Status (Tutorial Helper / Power-Up / Shield / Freeze)
+                  Column(
+                    children: [
+                      if (gameState.isTutorial)
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: Colors.greenAccent.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                                color:
+                                    Colors.greenAccent.withValues(alpha: 0.5)),
+                          ),
+                          child: Text(
+                            _getTutorialHint(gameState, currentSum),
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.greenAccent,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              height: 1.35,
                             ),
-                            child: Row(
-                              children: [
-                                const Icon(Icons.shield,
-                                    color: Colors.blueAccent, size: 14),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'SHIELD: ${gameState.shieldCount}/3',
-                                  style: const TextStyle(
-                                    color: Colors.blueAccent,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 11,
+                          ),
+                        ),
+                      if (gameState.isHard)
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: AppColors.surface,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: Colors.white12),
+                          ),
+                          child: const Text(
+                            '⚡+10s   ❄️Freeze   2X Skor   🛡️Shield 3x   👑Ulti',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Colors.white70,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      if (gameState.activePowerMessage != null)
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 200),
+                          margin: const EdgeInsets.only(bottom: 6),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: accentColor.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: accentColor),
+                          ),
+                          child: Text(
+                            gameState.activePowerMessage!,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: accentColor,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          if (gameState.shieldCount > 0)
+                            Container(
+                              margin: const EdgeInsets.symmetric(horizontal: 4),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: Colors.blueAccent.withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: Colors.blueAccent),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.shield,
+                                      color: Colors.blueAccent, size: 14),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    'SHIELD: ${gameState.shieldCount}/3',
+                                    style: const TextStyle(
+                                      color: Colors.blueAccent,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 11,
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
-                          ),
-                        if (gameState.isFrozen)
-                          Container(
-                            margin: const EdgeInsets.symmetric(horizontal: 4),
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: Colors.cyanAccent.withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: Colors.cyanAccent),
-                            ),
-                            child: const Row(
-                              children: [
-                                Icon(Icons.ac_unit,
-                                    color: Colors.cyanAccent, size: 14),
-                                SizedBox(width: 4),
-                                Text(
-                                  'TIME FROZEN',
-                                  style: TextStyle(
-                                    color: Colors.cyanAccent,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 11,
+                          if (gameState.isFrozen)
+                            Container(
+                              margin: const EdgeInsets.symmetric(horizontal: 4),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: Colors.cyanAccent.withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: Colors.cyanAccent),
+                              ),
+                              child: const Row(
+                                children: [
+                                  Icon(Icons.ac_unit,
+                                      color: Colors.cyanAccent, size: 14),
+                                  SizedBox(width: 4),
+                                  Text(
+                                    'WAKTU BEKU',
+                                    style: TextStyle(
+                                      color: Colors.cyanAccent,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 11,
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    _InfoCard(
-                      label: 'SKOR',
-                      value: '${gameState.score}',
-                      color: accentColor,
-                    ),
-                    _InfoCard(
-                      label: 'TOTAL KOIN',
-                      value: '${gameState.coins}',
-                      color: AppColors.accentYellow,
-                    ),
-                    _InfoCard(
-                      label: 'WAKTU',
-                      value: gameState.isTutorial
-                          ? '∞'
-                          : (gameState.isFrozen
-                              ? 'FROZEN'
-                              : '${gameState.remainingSeconds}s'),
-                      color: gameState.isTutorial
-                          ? Colors.greenAccent
-                          : (gameState.isFrozen
-                              ? Colors.cyanAccent
-                              : gameState.remainingSeconds <= 10
-                                  ? Colors.redAccent
-                                  : AppColors.secondaryNeon),
-                    ),
-                  ],
-                ),
-                Column(
-                  children: [
-                    Text(
-                      gameState.numberSystem == NumberSystem.hexadecimal
-                          ? 'KONVERSI HEX (${gameState.difficulty.name.toUpperCase()}):'
-                          : 'KONVERSI DESIMAL (${gameState.difficulty.name.toUpperCase()}):',
-                      style: const TextStyle(
-                        color: Colors.white60,
-                        fontSize: 12,
-                        letterSpacing: 1.2,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 32,
-                        vertical: 14,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.surface,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: _isFlashing
-                              ? Colors.white
-                              : gameState.numberSystem ==
-                                      NumberSystem.hexadecimal
-                                  ? AppColors.accentYellow
-                                  : accentColor,
-                          width: _isFlashing ? 3 : 2,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: _isFlashing
-                                ? accentColor
-                                : (gameState.numberSystem ==
-                                            NumberSystem.hexadecimal
-                                        ? AppColors.accentYellow
-                                        : accentColor)
-                                    .withValues(alpha: 0.3),
-                            blurRadius: _isFlashing ? 24 : 12,
-                            spreadRadius: _isFlashing ? 6 : 2,
-                          ),
                         ],
                       ),
-                      child: Text(
-                        _getFormattedTarget(gameState),
-                        style: TextStyle(
-                          color: _isFlashing
-                              ? accentColor
-                              : gameState.numberSystem ==
-                                      NumberSystem.hexadecimal
-                                  ? AppColors.accentYellow
-                                  : Colors.white,
-                          fontSize: 46,
-                          fontWeight: FontWeight.bold,
+                    ],
+                  ),
+
+                  // 3. Kotak Soal Target
+                  Column(
+                    children: [
+                      Text(
+                        isHex
+                            ? 'UBAH KE BINER (HEXADESIMAL):'
+                            : 'UBAH KE BINER (DESIMAL):',
+                        style: const TextStyle(
+                          color: Colors.white60,
+                          fontSize: 12,
+                          letterSpacing: 1.2,
                         ),
                       ),
-                    ),
-                  ],
-                ),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(
-                      gameState.doorBits.length,
-                      (index) {
-                        final bitVal = gameState.doorBits[index];
-                        final power = gameState.doorBits.length - 1 - index;
-                        final decimalVal = 1 << power;
-                        final addNibbleGap =
-                            gameState.doorBits.length == 8 && index == 3;
-
-                        return Padding(
-                          padding: EdgeInsets.only(
-                            left: 4,
-                            right: addNibbleGap ? 14 : 4,
+                      const SizedBox(height: 8),
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 36,
+                          vertical: 16,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: _isFlashing
+                                ? Colors.white
+                                : isHex
+                                    ? AppColors.accentYellow
+                                    : accentColor,
+                            width: _isFlashing ? 3 : 2,
                           ),
-                          child: Column(
+                          boxShadow: [
+                            BoxShadow(
+                              color: _isFlashing
+                                  ? accentColor
+                                  : (isHex
+                                          ? AppColors.accentYellow
+                                          : accentColor)
+                                      .withValues(alpha: 0.28),
+                              blurRadius: _isFlashing ? 24 : 12,
+                              spreadRadius: _isFlashing ? 6 : 2,
+                            ),
+                          ],
+                        ),
+                        child: Text(
+                          _getFormattedTarget(gameState),
+                          style: TextStyle(
+                            color: _isFlashing
+                                ? accentColor
+                                : isHex
+                                    ? AppColors.accentYellow
+                                    : Colors.white,
+                            fontSize: 48,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  // 4. Deretan Tombol Input Biner (Pas 100% di Lebar Layar HP)
+                  Column(
+                    children: [
+                      if (isHex && gameState.doorBits.length == 8)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Row(
                             children: [
-                              Text(
-                                '$decimalVal',
-                                style: const TextStyle(
-                                  color: Colors.white54,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
+                              Expanded(
+                                child: Text(
+                                  'DIGIT KIRI (${_getFormattedTarget(gameState)[2]})',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: AppColors.accentYellow,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
                               ),
-                              const SizedBox(height: 6),
-                              InkWell(
-                                onTap: () => gameNotifier.toggleBit(index),
-                                borderRadius: BorderRadius.circular(10),
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 150),
-                                  width:
-                                      gameState.doorBits.length > 5 ? 38 : 56,
-                                  height:
-                                      gameState.doorBits.length > 5 ? 58 : 72,
-                                  decoration: BoxDecoration(
-                                    color: bitVal == 1
-                                        ? accentColor
-                                        : AppColors.surface,
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(
-                                      color: bitVal == 1
-                                          ? accentColor
-                                          : Colors.white24,
-                                      width: 2,
-                                    ),
-                                  ),
-                                  child: Center(
-                                    child: Text(
-                                      '$bitVal',
-                                      style: TextStyle(
-                                        color: bitVal == 1
-                                            ? Colors.black
-                                            : Colors.white,
-                                        fontSize: gameState.doorBits.length > 5
-                                            ? 20
-                                            : 28,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'DIGIT KANAN (${_getFormattedTarget(gameState)[3]})',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: AppColors.accentYellow,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.bold,
                                   ),
                                 ),
                               ),
                             ],
                           ),
-                        );
-                      },
-                    ),
+                        ),
+                      Row(
+                        children: List.generate(
+                          gameState.doorBits.length,
+                          (index) {
+                            final bitVal = gameState.doorBits[index];
+                            final power = gameState.doorBits.length - 1 - index;
+                            final decimalVal = 1 << power;
+                            final powerType = gameState.doorPowers[index];
+                            final powerIcon = _getPowerIcon(powerType);
+                            final powerColor = _getPowerColor(powerType);
+                            final isMiddleGap =
+                                isHex && gameState.doorBits.length == 8 && index == 3;
+
+                            return Expanded(
+                              child: Padding(
+                                padding: EdgeInsets.only(
+                                  left: 2.5,
+                                  right: isMiddleGap ? 8.0 : 2.5,
+                                ),
+                                child: Column(
+                                  children: [
+                                    // Angka bobot HANYA ditampilkan saat mode TUTORIAL
+                                    if (gameState.isTutorial) ...[
+                                      Text(
+                                        '$decimalVal',
+                                        style: const TextStyle(
+                                          color: Colors.white70,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                    ],
+                                    InkWell(
+                                      onTap: () => gameNotifier.toggleBit(index),
+                                      borderRadius: BorderRadius.circular(10),
+                                      child: AnimatedContainer(
+                                        duration:
+                                            const Duration(milliseconds: 140),
+                                        height: gameState.doorBits.length == 8
+                                            ? 68
+                                            : 78,
+                                        decoration: BoxDecoration(
+                                          color: bitVal == 1
+                                              ? accentColor
+                                              : AppColors.surface,
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          border: Border.all(
+                                            color: bitVal == 1
+                                                ? accentColor
+                                                : (powerIcon != null
+                                                    ? powerColor
+                                                    : Colors.white24),
+                                            width: powerIcon != null ? 2.2 : 1.5,
+                                          ),
+                                        ),
+                                        child: Stack(
+                                          alignment: Alignment.center,
+                                          children: [
+                                            Text(
+                                              '$bitVal',
+                                              style: TextStyle(
+                                                color: bitVal == 1
+                                                    ? Colors.black
+                                                    : Colors.white,
+                                                fontSize:
+                                                    gameState.doorBits.length ==
+                                                            8
+                                                        ? 20
+                                                        : 26,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                            if (powerIcon != null)
+                                              Positioned(
+                                                top: 4,
+                                                right: 4,
+                                                child: Icon(
+                                                  powerIcon,
+                                                  size: 13,
+                                                  color: bitVal == 1
+                                                      ? Colors.black87
+                                                      : powerColor,
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _CategoryTab extends StatelessWidget {
-  final String label;
-  final String subtitle;
-  final IconData icon;
-  final bool isSelected;
-  final Color activeColor;
-  final VoidCallback onTap;
-
-  const _CategoryTab({
-    required this.label,
-    required this.subtitle,
-    required this.icon,
-    required this.isSelected,
-    required this.activeColor,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? activeColor.withValues(alpha: 0.18)
-              : AppColors.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isSelected ? activeColor : Colors.white12,
-            width: isSelected ? 2 : 1,
-          ),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon,
-                color: isSelected ? activeColor : Colors.white54, size: 20),
-            const SizedBox(width: 8),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    color: isSelected ? activeColor : Colors.white70,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                  ),
-                ),
-                Text(
-                  subtitle,
-                  style: const TextStyle(color: Colors.white38, fontSize: 10),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ModeChip extends StatelessWidget {
-  final String label;
-  final bool isSelected;
-  final Color activeColor;
-  final VoidCallback onTap;
-
-  const _ModeChip({
-    required this.label,
-    required this.isSelected,
-    required this.activeColor,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 7),
-        decoration: BoxDecoration(
-          color: isSelected ? activeColor : AppColors.surface,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isSelected ? activeColor : Colors.white24,
-          ),
-        ),
-        child: Center(
-          child: Text(
-            label,
-            style: TextStyle(
-              color: isSelected ? Colors.black : Colors.white70,
-              fontWeight: FontWeight.bold,
-              fontSize: 11.5,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _NavButton extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final Color color;
-  final VoidCallback onTap;
-
-  const _NavButton({
-    required this.icon,
-    required this.label,
-    required this.color,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: Colors.white12),
-        ),
-        child: Column(
-          children: [
-            Icon(icon, color: color, size: 20),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: const TextStyle(color: Colors.white70, fontSize: 10),
-            ),
-          ],
         ),
       ),
     );

@@ -3,7 +3,7 @@ import '../../../app/constants/app_colors.dart';
 import '../../../core/services/audio_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../main.dart';
-import '../../gameplay/presentation/game_screen.dart';
+import '../../lobby/presentation/lobby_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -18,11 +18,15 @@ class _LoginScreenState extends State<LoginScreen> {
 
   void _showError(String message) {
     if (!mounted) return;
+    final readableMsg = message.contains('10')
+        ? 'Login Google gagal (Kode 10: SHA-1 APK belum didaftarkan di Firebase Console).'
+        : message;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message),
+        content: Text(readableMsg),
         backgroundColor: Colors.redAccent,
         behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 5),
       ),
     );
   }
@@ -32,7 +36,7 @@ class _LoginScreenState extends State<LoginScreen> {
       AudioService.playBGM();
       Navigator.pushReplacement(
         context,
-        MaterialPageRoute(builder: (context) => const GameScreen()),
+        MaterialPageRoute(builder: (context) => const LobbyScreen()),
       );
       return;
     }

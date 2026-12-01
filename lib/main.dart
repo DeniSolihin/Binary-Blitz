@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app/constants/app_colors.dart';
 import 'core/services/auth_service.dart';
 import 'features/auth/presentation/login_screen.dart';
-import 'features/gameplay/presentation/game_screen.dart';
+import 'features/lobby/presentation/lobby_screen.dart';
 
 bool isFirebaseInitialized = false;
 
@@ -60,7 +60,7 @@ class AuthGate extends StatelessWidget {
           );
         }
         if (snapshot.hasData && snapshot.data != null) {
-          return const GameScreen();
+          return const LobbyScreen();
         }
         return const LoginScreen();
       },

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../../app/constants/app_colors.dart';
 
-class TutorialDialog extends StatelessWidget {
+class TutorialDialog extends StatefulWidget {
   const TutorialDialog({super.key});
 
   static void show(BuildContext context) {
@@ -12,33 +12,49 @@ class TutorialDialog extends StatelessWidget {
   }
 
   @override
+  State<TutorialDialog> createState() => _TutorialDialogState();
+}
+
+class _TutorialDialogState extends State<TutorialDialog> {
+  bool _showHexGuide = false;
+
+  @override
   Widget build(BuildContext context) {
     return Dialog(
       backgroundColor: AppColors.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppColors.primaryNeon, width: 2),
+        side: BorderSide(
+          color: _showHexGuide ? AppColors.accentYellow : AppColors.primaryNeon,
+          width: 2,
+        ),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(20.0),
+        padding: const EdgeInsets.all(18.0),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Header Modal
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Row(
+                  Row(
                     children: [
-                      Icon(Icons.school, color: AppColors.primaryNeon),
-                      SizedBox(width: 8),
+                      Icon(
+                        Icons.school,
+                        color: _showHexGuide
+                            ? AppColors.accentYellow
+                            : AppColors.primaryNeon,
+                      ),
+                      const SizedBox(width: 8),
                       Text(
-                        'CARA BERMAIN',
+                        'PANDUAN PEMULA',
                         style: TextStyle(
-                          color: AppColors.primaryNeon,
-                          fontSize: 18,
+                          color: _showHexGuide
+                              ? AppColors.accentYellow
+                              : AppColors.primaryNeon,
+                          fontSize: 17,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -50,92 +66,175 @@ class TutorialDialog extends StatelessWidget {
                   ),
                 ],
               ),
-              const Divider(color: Colors.white24, height: 20),
+              const SizedBox(height: 8),
 
-              // 1. Konsep Nilai Bit
-              const Text(
-                '1. Pembobotan Nilai Bit',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                ),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Setiap tombol biner memiliki bobot angka kelipatan dua dari kanan ke kiri:',
-                style: TextStyle(color: Colors.white70, fontSize: 12),
-              ),
-              const SizedBox(height: 10),
-
-              // Visual Tabel Bit (16, 8, 4, 2, 1)
+              // Tombol Pilih Penjelasan: Desimal vs Hexadesimal
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: const [
-                  _BitCard(value: '16', bit: '1'),
-                  _BitCard(value: '8', bit: '1'),
-                  _BitCard(value: '4', bit: '0'),
-                  _BitCard(value: '2', bit: '0'),
-                  _BitCard(value: '1', bit: '1'),
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => setState(() => _showHexGuide = false),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        decoration: BoxDecoration(
+                          color: !_showHexGuide
+                              ? AppColors.primaryNeon
+                              : AppColors.background,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          '1. MODE DESIMAL',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: !_showHexGuide ? Colors.black : Colors.white70,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => setState(() => _showHexGuide = true),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        decoration: BoxDecoration(
+                          color: _showHexGuide
+                              ? AppColors.accentYellow
+                              : AppColors.background,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          '2. MODE HEXADESIMAL',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: _showHexGuide ? Colors.black : Colors.white70,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const Divider(color: Colors.white24, height: 22),
 
-              // Contoh Penjumlahan
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.background,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Text(
-                  'Contoh di atas:\n16 + 8 + 1 = 25 (Desimal)',
-                  textAlign: TextAlign.center,
+              if (!_showHexGuide) ...[
+                const Text(
+                  'Apa itu Biner & Desimal?',
                   style: TextStyle(
-                    color: AppColors.accentYellow,
+                    color: Colors.white,
                     fontWeight: FontWeight.bold,
-                    fontSize: 13,
+                    fontSize: 14,
                   ),
                 ),
-              ),
-              const SizedBox(height: 16),
+                const SizedBox(height: 6),
+                const Text(
+                  'Komputer hanya mengenal angka 0 (Mati) dan 1 (Nyala). Setiap kotak tombol punya nilai tetap dari kanan ke kiri: 1, 2, 4, 8, 16, dst.\n\n'
+                  'Tugasmu: Tekan kotak menjadi angka 1 agar jumlah nilainya sama dengan angka soal!',
+                  style: TextStyle(
+                      color: Colors.white70, fontSize: 12.5, height: 1.4),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: const [
+                    _BitCard(value: '16', bit: '1'),
+                    _BitCard(value: '8', bit: '1'),
+                    _BitCard(value: '4', bit: '0'),
+                    _BitCard(value: '2', bit: '0'),
+                    _BitCard(value: '1', bit: '1'),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Text(
+                    'Contoh soal angka 25:\nNyalakan kotak 16, 8, dan 1 → 16 + 8 + 1 = 25!',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: AppColors.primaryNeon,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ),
+              ] else ...[
+                const Text(
+                  'Apa itu Hexadesimal (0x...)?',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Hexadesimal memakai 16 simbol: angka 0 sampai 9, lalu dilanjutkan huruf A sampai F untuk menggantikan angka 10 sampai 15:\n'
+                  '• A = 10    • B = 11    • C = 12\n'
+                  '• D = 13    • E = 14    • F = 15',
+                  style: TextStyle(
+                      color: Colors.white70, fontSize: 12.5, height: 1.4),
+                ),
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Text(
+                    'Contoh 1 Digit (Tutorial & Normal): Soal 0xB\n'
+                    'Huruf B = 11. Pakai 4 kotak (8, 4, 2, 1):\n'
+                    'Nyalakan 8 + 2 + 1 = 11 (Biner: 1011).\n\n'
+                    'Contoh 2 Digit (Mode Hard): Soal 0x2A\n'
+                    '• 4 kotak KIRI buat angka 2 (0010)\n'
+                    '• 4 kotak KANAN buat huruf A = 10 (1010)',
+                    style: TextStyle(
+                      color: AppColors.accentYellow,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ],
 
-              // 2. Aturan Waktu & Penalti
+              const SizedBox(height: 16),
               const Text(
-                '2. Bonus & Penalti Waktu',
+                'Perbedaan Tingkat Kesulitan:',
                 style: TextStyle(
                   color: Colors.white,
                   fontWeight: FontWeight.bold,
-                  fontSize: 14,
+                  fontSize: 13,
                 ),
               ),
-              const SizedBox(height: 6),
-              const _RuleRow(
-                icon: Icons.add_circle_outline,
-                color: Colors.greenAccent,
-                text: 'Jawaban Benar: +5 Detik',
-              ),
               const SizedBox(height: 4),
-              const _RuleRow(
-                icon: Icons.remove_circle_outline,
-                color: Colors.redAccent,
-                text: 'Jawaban Salah (Mode Normal): -5 Detik',
+              const Text(
+                '• Tutorial: Angka bantuan tampil di atas kotak, tanpa batas waktu.\n'
+                '• Normal: Angka bantuan disembunyikan (uji ingatan), waktu 60 detik.\n'
+                '• Hard: Tanpa angka bantuan + muncul Power-Up spesial di kotak!',
+                style: TextStyle(
+                    color: Colors.white70, fontSize: 12, height: 1.35),
               ),
-              const SizedBox(height: 4),
-              const _RuleRow(
-                icon: Icons.warning_amber_rounded,
-                color: Colors.orangeAccent,
-                text: 'Jawaban Salah (Mode Hard/Hex): -10 Detik',
-              ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 18),
 
-              // Tombol Paham
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryNeon,
+                    backgroundColor: _showHexGuide
+                        ? AppColors.accentYellow
+                        : AppColors.primaryNeon,
                     foregroundColor: Colors.black,
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     shape: RoundedRectangleBorder(
@@ -175,7 +274,7 @@ class _BitCard extends StatelessWidget {
         const SizedBox(height: 4),
         Container(
           width: 38,
-          height: 48,
+          height: 46,
           decoration: BoxDecoration(
             color: isActive ? AppColors.primaryNeon : AppColors.background,
             borderRadius: BorderRadius.circular(8),
@@ -192,34 +291,6 @@ class _BitCard extends StatelessWidget {
                 fontSize: 18,
               ),
             ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _RuleRow extends StatelessWidget {
-  final IconData icon;
-  final Color color;
-  final String text;
-
-  const _RuleRow({
-    required this.icon,
-    required this.color,
-    required this.text,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Icon(icon, color: color, size: 18),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            text,
-            style: const TextStyle(color: Colors.white70, fontSize: 12),
           ),
         ),
       ],
