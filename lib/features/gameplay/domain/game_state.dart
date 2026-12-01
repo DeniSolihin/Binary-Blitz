@@ -1,4 +1,9 @@
-enum GameMode { bit5, bit8, hex }
+import 'package:flutter/material.dart';
+import '../../../app/constants/app_colors.dart';
+
+enum NumberSystem { decimal, hexadecimal }
+
+enum DifficultyLevel { tutorial, normal, hard }
 
 enum PowerType { none, superTime, freezeTime, doubleScore, shield, ultimate }
 
@@ -8,11 +13,14 @@ class GameState {
   final List<PowerType> doorPowers;
   final int bitLength;
   final int score;
+  final int highScore;
+  final int totalSolved;
   final int remainingSeconds;
   final bool isGameOver;
   final bool isFrozen;
   final int shieldCount;
-  final GameMode gameMode;
+  final NumberSystem numberSystem;
+  final DifficultyLevel difficulty;
   final int coins;
   final int streakDays;
   final String activeTheme;
@@ -25,11 +33,14 @@ class GameState {
     required this.doorPowers,
     required this.bitLength,
     required this.score,
+    this.highScore = 0,
+    this.totalSolved = 0,
     required this.remainingSeconds,
     required this.isGameOver,
     this.isFrozen = false,
     this.shieldCount = 0,
-    required this.gameMode,
+    required this.numberSystem,
+    required this.difficulty,
     required this.coins,
     required this.streakDays,
     required this.activeTheme,
@@ -37,22 +48,42 @@ class GameState {
     this.activePowerMessage,
   });
 
+  bool get isTutorial => difficulty == DifficultyLevel.tutorial;
+
+  Color get themeAccentColor {
+    switch (activeTheme) {
+      case 'cyberpunk':
+        return Colors.pinkAccent;
+      case 'retro_gold':
+        return AppColors.accentYellow;
+      case 'ice_frost':
+        return Colors.cyanAccent;
+      case 'default':
+      default:
+        return AppColors.primaryNeon;
+    }
+  }
+
   GameState copyWith({
     int? targetValue,
     List<int>? doorBits,
     List<PowerType>? doorPowers,
     int? bitLength,
     int? score,
+    int? highScore,
+    int? totalSolved,
     int? remainingSeconds,
     bool? isGameOver,
     bool? isFrozen,
     int? shieldCount,
-    GameMode? gameMode,
+    NumberSystem? numberSystem,
+    DifficultyLevel? difficulty,
     int? coins,
     int? streakDays,
     String? activeTheme,
     List<String>? unlockedThemes,
     String? activePowerMessage,
+    bool clearPowerMessage = false,
   }) {
     return GameState(
       targetValue: targetValue ?? this.targetValue,
@@ -60,16 +91,21 @@ class GameState {
       doorPowers: doorPowers ?? this.doorPowers,
       bitLength: bitLength ?? this.bitLength,
       score: score ?? this.score,
+      highScore: highScore ?? this.highScore,
+      totalSolved: totalSolved ?? this.totalSolved,
       remainingSeconds: remainingSeconds ?? this.remainingSeconds,
       isGameOver: isGameOver ?? this.isGameOver,
       isFrozen: isFrozen ?? this.isFrozen,
       shieldCount: shieldCount ?? this.shieldCount,
-      gameMode: gameMode ?? this.gameMode,
+      numberSystem: numberSystem ?? this.numberSystem,
+      difficulty: difficulty ?? this.difficulty,
       coins: coins ?? this.coins,
       streakDays: streakDays ?? this.streakDays,
       activeTheme: activeTheme ?? this.activeTheme,
       unlockedThemes: unlockedThemes ?? this.unlockedThemes,
-      activePowerMessage: activePowerMessage,
+      activePowerMessage: clearPowerMessage
+          ? null
+          : (activePowerMessage ?? this.activePowerMessage),
     );
   }
 }

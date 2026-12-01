@@ -1,71 +1,89 @@
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart';
 
 class AudioService {
   static final AudioPlayer _bgmPlayer = AudioPlayer();
   static final AudioPlayer _sfxPlayer = AudioPlayer();
   static bool _isMuted = false;
+  static bool _isBgmPlaying = false;
 
   static bool get isMuted => _isMuted;
 
-  // 1. BGM Game
   static Future<void> playBGM() async {
     if (_isMuted) return;
-    await _bgmPlayer.setReleaseMode(ReleaseMode.loop);
-    await _bgmPlayer.play(AssetSource('audio/bgm.mp3'));
+    try {
+      if (_bgmPlayer.state == PlayerState.playing) {
+        _isBgmPlaying = true;
+        return;
+      }
+      await _bgmPlayer.setReleaseMode(ReleaseMode.loop);
+      await _bgmPlayer.setVolume(0.5);
+      await _bgmPlayer.play(AssetSource('audio/bgm.mp3'));
+      _isBgmPlaying = true;
+    } catch (e) {
+      _isBgmPlaying = false;
+      debugPrint('BGM error: $e');
+    }
+  }
+
+  static Future<void> ensureBGMStarted() async {
+    if (!_isMuted && !_isBgmPlaying) {
+      await playBGM();
+    }
   }
 
   static Future<void> pauseBGM() async {
-    await _bgmPlayer.pause();
+    try {
+      await _bgmPlayer.pause();
+      _isBgmPlaying = false;
+    } catch (_) {}
   }
 
   static Future<void> resumeBGM() async {
-    if (!_isMuted) {
-      await _bgmPlayer.resume();
+    if (_isMuted) return;
+    try {
+      if (_bgmPlayer.state == PlayerState.paused) {
+        await _bgmPlayer.resume();
+        _isBgmPlaying = true;
+      } else {
+        await playBGM();
+      }
+    } catch (_) {
+      await playBGM();
     }
   }
 
   static Future<void> stopBGM() async {
-    await _bgmPlayer.stop();
+    try {
+      await _bgmPlayer.stop();
+      _isBgmPlaying = false;
+    } catch (_) {}
   }
 
   static Future<void> toggleMute() async {
     _isMuted = !_isMuted;
     if (_isMuted) {
-      await _bgmPlayer.pause();
+      await pauseBGM();
     } else {
       await resumeBGM();
     }
   }
 
-  // 2. SFX Jawaban & Tap
-  static Future<void> playTapSFX() async {
+  static Future<void> _playSfx(String fileName) async {
     if (_isMuted) return;
-    await _sfxPlayer.play(AssetSource('audio/tap.mp3'));
+    await ensureBGMStarted();
+    try {
+      await _sfxPlayer.stop();
+      await _sfxPlayer.play(AssetSource('audio/$fileName'));
+    } catch (e) {
+      debugPrint('SFX ($fileName) error: $e');
+    }
   }
 
-  static Future<void> playCorrectSFX() async {
-    if (_isMuted) return;
-    await _sfxPlayer.play(AssetSource('audio/correct.mp3'));
-  }
-
-  static Future<void> playWrongSFX() async {
-    if (_isMuted) return;
-    await _sfxPlayer.play(AssetSource('audio/wrong.mp3'));
-  }
-
-  // 3. SFX Kondisi Khusus
-  static Future<void> playGameOverSFX() async {
-    if (_isMuted) return;
-    await _sfxPlayer.play(AssetSource('audio/gameover.mp3'));
-  }
-
-  static Future<void> playNewRecordSFX() async {
-    if (_isMuted) return;
-    await _sfxPlayer.play(AssetSource('audio/record.mp3'));
-  }
-
-  static Future<void> playWarningSFX() async {
-    if (_isMuted) return;
-    await _sfxPlayer.play(AssetSource('audio/warning.mp3'));
-  }
+  static Future<void> playTapSFX() => _playSfx('tap.mp3');
+  static Future<void> playCorrectSFX() => _playSfx('correct.mp3');
+  static Future<void> playWrongSFX() => _playSfx('wrong.mp3');
+  static Future<void> playGameOverSFX() => _playSfx('gameover.mp3');
+  static Future<void> playNewRecordSFX() => _playSfx('record.mp3');
+  static Future<void> playWarningSFX() => _playSfx('warning.mp3');
 }

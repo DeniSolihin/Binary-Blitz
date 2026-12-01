@@ -13,15 +13,15 @@ class AchievementsScreen extends ConsumerWidget {
     final achievements = [
       {
         'title': 'First Step',
-        'desc': 'Dapatkan skor pertama kamu di Binary Blitz.',
+        'desc': 'Selesaikan soal pertama kamu di Binary Blitz.',
         'icon': Icons.star_border,
-        'isUnlocked': gameState.score > 0,
+        'isUnlocked': gameState.totalSolved > 0 || gameState.highScore > 0,
       },
       {
         'title': 'Binary Novice',
-        'desc': 'Mencapai skor 100 poin dalam satu sesi.',
+        'desc': 'Mencapai rekor skor 100 poin atau lebih.',
         'icon': Icons.psychology,
-        'isUnlocked': gameState.score >= 100,
+        'isUnlocked': gameState.highScore >= 100,
       },
       {
         'title': 'Coin Collector',
@@ -30,10 +30,10 @@ class AchievementsScreen extends ConsumerWidget {
         'isUnlocked': gameState.coins >= 50,
       },
       {
-        'title': 'Streak Master',
-        'desc': 'Bermain harian secara beruntun (Streak 3 hari).',
+        'title': 'Logic Grinder',
+        'desc': 'Menyelesaikan total 25 soal konversi.',
         'icon': Icons.local_fire_department,
-        'isUnlocked': gameState.streakDays >= 3,
+        'isUnlocked': gameState.totalSolved >= 25,
       },
       {
         'title': 'Theme Collector',

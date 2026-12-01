@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/constants/app_colors.dart';
+import '../../../core/services/audio_service.dart';
 import '../../gameplay/providers/game_provider.dart';
 
 class ShopScreen extends ConsumerWidget {
@@ -60,7 +61,8 @@ class ShopScreen extends ConsumerWidget {
             padding: const EdgeInsets.only(right: 16.0),
             child: Row(
               children: [
-                const Icon(Icons.monetization_on, color: AppColors.accentYellow, size: 20),
+                const Icon(Icons.monetization_on,
+                    color: AppColors.accentYellow, size: 20),
                 const SizedBox(width: 4),
                 Text(
                   '${gameState.coins}',
@@ -128,7 +130,8 @@ class ShopScreen extends ConsumerWidget {
                       const SizedBox(height: 4),
                       Text(
                         desc,
-                        style: const TextStyle(color: Colors.white54, fontSize: 12),
+                        style: const TextStyle(
+                            color: Colors.white54, fontSize: 12),
                       ),
                     ],
                   ),
@@ -141,7 +144,8 @@ class ShopScreen extends ConsumerWidget {
                       foregroundColor: Colors.black,
                     ),
                     onPressed: null,
-                    child: const Text('PAKAI', style: TextStyle(fontWeight: FontWeight.bold)),
+                    child: const Text('DIPAKAI',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
                   )
                 else if (isUnlocked)
                   OutlinedButton(
@@ -149,7 +153,10 @@ class ShopScreen extends ConsumerWidget {
                       foregroundColor: color,
                       side: BorderSide(color: color),
                     ),
-                    onPressed: () => gameNotifier.selectTheme(id),
+                    onPressed: () {
+                      AudioService.playTapSFX();
+                      gameNotifier.selectTheme(id);
+                    },
                     child: const Text('PILIH'),
                   )
                 else
@@ -161,7 +168,18 @@ class ShopScreen extends ConsumerWidget {
                     icon: const Icon(Icons.monetization_on, size: 16),
                     label: Text('$price'),
                     onPressed: gameState.coins >= price
-                        ? () => gameNotifier.buyTheme(id, price)
+                        ? () {
+                            final success = gameNotifier.buyTheme(id, price);
+                            if (success) {
+                              AudioService.playCorrectSFX();
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('Tema "$name" berhasil dibeli!'),
+                                  backgroundColor: Colors.green,
+                                ),
+                              );
+                            }
+                          }
                         : null,
                   ),
               ],

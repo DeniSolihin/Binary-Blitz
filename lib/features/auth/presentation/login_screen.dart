@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../../app/constants/app_colors.dart';
+import '../../../core/services/audio_service.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../main.dart';
 import '../../gameplay/presentation/game_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -14,31 +16,50 @@ class _LoginScreenState extends State<LoginScreen> {
   final AuthService _authService = AuthService();
   bool _isLoading = false;
 
-  void _handleGuestLogin() async {
+  void _showError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: Colors.redAccent,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _handleGuestLogin() async {
+    if (!isFirebaseInitialized) {
+      AudioService.playBGM();
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (context) => const GameScreen()),
+      );
+      return;
+    }
+
     setState(() => _isLoading = true);
     final user = await _authService.signInAsGuest();
+    if (!mounted) return;
     setState(() => _isLoading = false);
 
-    if (user != null && mounted) {
-      _navigateToGame();
+    if (user != null) {
+      AudioService.playBGM();
+    } else if (AuthService.lastError != null) {
+      _showError(AuthService.lastError!);
     }
   }
 
-  void _handleGoogleLogin() async {
+  Future<void> _handleGoogleLogin() async {
     setState(() => _isLoading = true);
     final user = await _authService.signInWithGoogle();
+    if (!mounted) return;
     setState(() => _isLoading = false);
 
-    if (user != null && mounted) {
-      _navigateToGame();
+    if (user != null) {
+      AudioService.playBGM();
+    } else if (AuthService.lastError != null) {
+      _showError(AuthService.lastError!);
     }
-  }
-
-  void _navigateToGame() {
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (context) => const GameScreen()),
-    );
   }
 
   @override
@@ -68,15 +89,14 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
               const SizedBox(height: 8),
               const Text(
-                'Kuasai Konversi Biner & Heksadesimal',
+                'Kuasai Konversi Biner, Desimal & Hexadesimal',
+                textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.white60, fontSize: 14),
               ),
               const SizedBox(height: 48),
-
               if (_isLoading)
                 const CircularProgressIndicator(color: AppColors.primaryNeon)
               else ...[
-                // Tombol Google Sign-In
                 SizedBox(
                   width: double.infinity,
                   height: 50,
@@ -97,8 +117,6 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-
-                // Tombol Guest Mode
                 SizedBox(
                   width: double.infinity,
                   height: 50,

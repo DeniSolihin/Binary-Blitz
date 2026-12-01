@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:math';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/services/audio_service.dart';
+import '../../../../main.dart';
 import '../../leaderboard/data/leaderboard_service.dart';
 import '../domain/game_state.dart';
 
@@ -14,31 +17,82 @@ class GameNotifier extends StateNotifier<GameState> {
   GameNotifier()
       : super(
           GameState(
-            targetValue: 0,
-            doorBits: const [],
-            doorPowers: const [],
+            targetValue: 5,
+            doorBits: List.filled(5, 0),
+            doorPowers: List.filled(5, PowerType.none),
             bitLength: 5,
             score: 0,
+            highScore: 0,
+            totalSolved: 0,
             remainingSeconds: 60,
             isGameOver: false,
-            gameMode: GameMode.bit5,
+            numberSystem: NumberSystem.decimal,
+            difficulty: DifficultyLevel.tutorial,
             coins: 0,
             streakDays: 1,
             activeTheme: 'default',
             unlockedThemes: const ['default'],
           ),
         ) {
+    _init();
+  }
+
+  Future<void> _init() async {
+    await _loadSavedProgress();
     startNewGame();
   }
 
-  // Memulai game baru / Reset State
+  Future<void> _loadSavedProgress() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedCoins = prefs.getInt('bb_coins') ?? 0;
+    final savedHighScore = prefs.getInt('bb_high_score') ?? 0;
+    final savedTotalSolved = prefs.getInt('bb_total_solved') ?? 0;
+    final savedTheme = prefs.getString('bb_active_theme') ?? 'default';
+    final savedUnlocked =
+        prefs.getStringList('bb_unlocked_themes') ?? ['default'];
+
+    state = state.copyWith(
+      coins: savedCoins,
+      highScore: savedHighScore,
+      totalSolved: savedTotalSolved,
+      activeTheme: savedTheme,
+      unlockedThemes: savedUnlocked.isEmpty ? ['default'] : savedUnlocked,
+    );
+  }
+
+  Future<void> _saveProgress() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('bb_coins', state.coins);
+    await prefs.setInt('bb_high_score', state.highScore);
+    await prefs.setInt('bb_total_solved', state.totalSolved);
+    await prefs.setString('bb_active_theme', state.activeTheme);
+    await prefs.setStringList('bb_unlocked_themes', state.unlockedThemes);
+  }
+
+  void setNumberSystem(NumberSystem system) {
+    if (state.numberSystem == system) return;
+    AudioService.playTapSFX();
+    state = state.copyWith(numberSystem: system);
+    startNewGame();
+  }
+
+  void setDifficulty(DifficultyLevel difficulty) {
+    if (state.difficulty == difficulty) return;
+    AudioService.playTapSFX();
+    state = state.copyWith(difficulty: difficulty);
+    startNewGame();
+  }
+
   void startNewGame() {
     _timer?.cancel();
     _freezeTimer?.cancel();
-    final bitLen = _getBitLength(state.gameMode);
+
+    final bitLen = _getBitLength(state.numberSystem, state.difficulty);
     final initialBits = List<int>.filled(bitLen, 0);
-    final powers = _generateDoorPowers(bitLen);
-    final target = _generateTarget(state.gameMode, bitLen);
+    final powers = state.difficulty == DifficultyLevel.hard
+        ? _generateDoorPowers(bitLen)
+        : List<PowerType>.filled(bitLen, PowerType.none);
+    final target = _generateTarget(bitLen);
 
     state = state.copyWith(
       targetValue: target,
@@ -46,22 +100,23 @@ class GameNotifier extends StateNotifier<GameState> {
       doorPowers: powers,
       bitLength: bitLen,
       score: 0,
-      remainingSeconds: 60,
+      remainingSeconds: state.isTutorial ? 0 : 60,
       isGameOver: false,
       isFrozen: false,
       shieldCount: 0,
-      activePowerMessage: null,
+      clearPowerMessage: true,
     );
 
-    _startTimer();
+    if (!state.isTutorial) {
+      _startTimer();
+    }
   }
 
-  // Mengacak Status Pintu (3 Zonk + 2 Power)
   List<PowerType> _generateDoorPowers(int bitLen) {
-    List<PowerType> powers = List.filled(bitLen, PowerType.none);
-    List<int> indices = List.generate(bitLen, (i) => i)..shuffle(_random);
-    
-    List<PowerType> availablePowers = [
+    final List<PowerType> powers = List.filled(bitLen, PowerType.none);
+    final List<int> indices = List.generate(bitLen, (i) => i)..shuffle(_random);
+
+    const List<PowerType> availablePowers = [
       PowerType.superTime,
       PowerType.freezeTime,
       PowerType.doubleScore,
@@ -70,13 +125,13 @@ class GameNotifier extends StateNotifier<GameState> {
     ];
 
     for (int i = 0; i < min(2, bitLen); i++) {
-      powers[indices[i]] = availablePowers[_random.nextInt(availablePowers.length)];
+      powers[indices[i]] =
+          availablePowers[_random.nextInt(availablePowers.length)];
     }
 
     return powers;
   }
 
-  // Mengubah bit (0 -> 1 atau 1 -> 0)
   void toggleBit(int index) {
     if (state.isGameOver) return;
 
@@ -87,97 +142,132 @@ class GameNotifier extends StateNotifier<GameState> {
 
     state = state.copyWith(
       doorBits: newBits,
-      activePowerMessage: null,
+      clearPowerMessage: true,
     );
     _checkAnswer();
   }
 
-  // Validasi kalkulasi penjumlahan bit
-  void _checkAnswer() {
-    int currentSum = 0;
+  int getCurrentBitSum() {
+    int sum = 0;
     for (int i = 0; i < state.doorBits.length; i++) {
       if (state.doorBits[i] == 1) {
-        int power = state.doorBits.length - 1 - i;
-        currentSum += (1 << power);
+        final power = state.doorBits.length - 1 - i;
+        sum += (1 << power);
       }
     }
+    return sum;
+  }
+
+  void _checkAnswer() {
+    final currentSum = getCurrentBitSum();
 
     if (currentSum == state.targetValue) {
       _onCorrectAnswer();
     } else if (currentSum > state.targetValue) {
-      _onWrongAnswer();
+      _onWrongAnswer(currentSum);
     }
   }
 
-  // Eksekusi jika Jawaban Benar
   void _onCorrectAnswer() {
     AudioService.playCorrectSFX();
 
-    int bonusTime = 5;
-    int earnedScore = 10;
+    int bonusTime = state.isTutorial ? 0 : 5;
+    int earnedScore = state.isTutorial
+        ? 5
+        : (state.difficulty == DifficultyLevel.hard ? 20 : 10);
+    int earnedCoins = state.isTutorial
+        ? 1
+        : (state.difficulty == DifficultyLevel.hard ? 4 : 2);
     String? powerMessage;
     int currentShields = state.shieldCount;
 
-    for (int i = 0; i < state.doorBits.length; i++) {
-      if (state.doorBits[i] == 1) {
-        final power = state.doorPowers[i];
-        switch (power) {
-          case PowerType.superTime:
-            bonusTime += 10;
-            powerMessage = "SUPER TIME! (+10 Detik)";
-            break;
-          case PowerType.freezeTime:
-            _activateFreezeTime();
-            powerMessage = "FREEZE TIME! (Waktu Berhenti 10 Detik)";
-            break;
-          case PowerType.doubleScore:
-            earnedScore *= 2;
-            powerMessage = "DOUBLE SCORE! (+20 Poin)";
-            break;
-          case PowerType.shield:
-            currentShields = 3;
-            powerMessage = "SHIELD ACTIVE! (Kebal 3x Kesalahan)";
-            break;
-          case PowerType.ultimate:
-            bonusTime += 10;
-            earnedScore *= 2;
-            powerMessage = "ULTIMATE POWER! (+10 Detik & Double Score)";
-            break;
-          case PowerType.none:
-            break;
+    if (state.difficulty == DifficultyLevel.hard) {
+      for (int i = 0; i < state.doorBits.length; i++) {
+        if (state.doorBits[i] == 1) {
+          final power = state.doorPowers[i];
+          switch (power) {
+            case PowerType.superTime:
+              bonusTime += 10;
+              powerMessage = 'SUPER TIME! (+10 Detik)';
+              break;
+            case PowerType.freezeTime:
+              _activateFreezeTime();
+              powerMessage = 'FREEZE TIME! (Waktu Berhenti 10 Detik)';
+              break;
+            case PowerType.doubleScore:
+              earnedScore *= 2;
+              powerMessage = 'DOUBLE SCORE! (+$earnedScore Poin)';
+              break;
+            case PowerType.shield:
+              currentShields = 3;
+              powerMessage = 'SHIELD ACTIVE! (Kebal 3x Kesalahan)';
+              break;
+            case PowerType.ultimate:
+              bonusTime += 10;
+              earnedScore *= 2;
+              powerMessage = 'ULTIMATE POWER! (+10 Detik & Double Score)';
+              break;
+            case PowerType.none:
+              break;
+          }
         }
       }
+    } else if (state.isTutorial) {
+      powerMessage = 'TEPAT SEKALI! +1 Koin Latihan';
     }
 
     final newScore = state.score + earnedScore;
-    final newCoins = state.coins + 2;
+    final newHighScore = max(state.highScore, newScore);
+    final newTotalSolved = state.totalSolved + 1;
+    final newCoins = state.coins + earnedCoins;
     final bitLen = state.bitLength;
-    final newTarget = _generateTarget(state.gameMode, bitLen);
-    final newPowers = _generateDoorPowers(bitLen);
+    final newTarget = _generateTarget(bitLen);
+    final newPowers = state.difficulty == DifficultyLevel.hard
+        ? _generateDoorPowers(bitLen)
+        : List<PowerType>.filled(bitLen, PowerType.none);
+
+    if (newScore > state.highScore && state.highScore > 0) {
+      AudioService.playNewRecordSFX();
+    }
 
     state = state.copyWith(
       score: newScore,
+      highScore: newHighScore,
+      totalSolved: newTotalSolved,
       coins: newCoins,
       targetValue: newTarget,
       doorBits: List.filled(bitLen, 0),
       doorPowers: newPowers,
-      remainingSeconds: state.remainingSeconds + bonusTime,
+      remainingSeconds:
+          state.isTutorial ? 0 : state.remainingSeconds + bonusTime,
       shieldCount: currentShields,
       activePowerMessage: powerMessage,
     );
+
+    _saveProgress();
   }
 
   void _activateFreezeTime() {
     _freezeTimer?.cancel();
     state = state.copyWith(isFrozen: true);
     _freezeTimer = Timer(const Duration(seconds: 10), () {
-      state = state.copyWith(isFrozen: false);
+      if (mounted) {
+        state = state.copyWith(isFrozen: false);
+      }
     });
   }
 
-  // Eksekusi jika Jawaban Salah
-  void _onWrongAnswer() {
+  void _onWrongAnswer(int currentSum) {
     AudioService.playWrongSFX();
+
+    if (state.isTutorial) {
+      state = state.copyWith(
+        doorBits: List.filled(state.bitLength, 0),
+        activePowerMessage:
+            'Kelebihan ($currentSum > ${state.targetValue})! Pintu di-reset, coba lagi.',
+      );
+      return;
+    }
 
     if (state.shieldCount > 0) {
       final updatedShield = state.shieldCount - 1;
@@ -185,13 +275,14 @@ class GameNotifier extends StateNotifier<GameState> {
         shieldCount: updatedShield,
         doorBits: List.filled(state.bitLength, 0),
         activePowerMessage: updatedShield > 0
-            ? "SHIELD DIGUNAKAN! (Sisa $updatedShield x Lindungan)"
-            : "SHIELD HABIS!",
+            ? 'SHIELD DIGUNAKAN! (Sisa $updatedShield x Lindungan)'
+            : 'SHIELD HABIS!',
       );
       return;
     }
 
-    final int penaltyTime = state.gameMode == GameMode.bit5 ? 5 : 10;
+    final int penaltyTime =
+        state.difficulty == DifficultyLevel.hard ? 10 : 5;
     final updatedTime = max(0, state.remainingSeconds - penaltyTime);
     final bool gameOver = updatedTime <= 0;
 
@@ -199,73 +290,83 @@ class GameNotifier extends StateNotifier<GameState> {
       remainingSeconds: updatedTime,
       doorBits: List.filled(state.bitLength, 0),
       isGameOver: gameOver,
+      activePowerMessage: 'Salah! -$penaltyTime Detik',
     );
 
     if (gameOver) {
       _timer?.cancel();
+      AudioService.playGameOverSFX();
       _submitScoreToFirebase();
     }
   }
 
   void _submitScoreToFirebase() {
-    if (state.score > 0) {
-      _leaderboardService.submitScore(
-        userId: 'guest_user_123',
-        username: 'Player 1',
-        score: state.score,
-      );
-    }
+    if (state.score <= 0 || !isFirebaseInitialized) return;
+    final user = FirebaseAuth.instance.currentUser;
+    final uid = user?.uid ?? 'guest_local';
+    final name = (user?.displayName != null && user!.displayName!.isNotEmpty)
+        ? user.displayName!
+        : 'Guest_${uid.substring(0, min(5, uid.length))}';
+
+    _leaderboardService.submitScore(
+      userId: uid,
+      username: name,
+      score: state.score,
+    );
   }
 
-  void setGameMode(GameMode mode) {
-    state = state.copyWith(gameMode: mode);
-    startNewGame();
+  void addCoins(int amount) {
+    state = state.copyWith(coins: state.coins + amount);
+    _saveProgress();
   }
 
-  void switchMode(GameMode mode) {
-    setGameMode(mode);
-  }
-
-  void buyTheme(String themeId, int price) {
+  bool buyTheme(String themeId, int price) {
     if (state.coins >= price && !state.unlockedThemes.contains(themeId)) {
-      final updatedUnlocked = List<String>.from(state.unlockedThemes)..add(themeId);
+      final updatedUnlocked = List<String>.from(state.unlockedThemes)
+        ..add(themeId);
       state = state.copyWith(
         coins: state.coins - price,
         unlockedThemes: updatedUnlocked,
         activeTheme: themeId,
       );
+      _saveProgress();
+      return true;
     }
+    return false;
   }
 
   void selectTheme(String themeId) {
     if (state.unlockedThemes.contains(themeId)) {
       state = state.copyWith(activeTheme: themeId);
+      _saveProgress();
     }
   }
 
-  int _getBitLength(GameMode mode) {
-    switch (mode) {
-      case GameMode.bit5:
-        return 5;
-      case GameMode.bit8:
-      case GameMode.hex:
-        return 8;
+  int _getBitLength(NumberSystem system, DifficultyLevel difficulty) {
+    if (system == NumberSystem.decimal) {
+      return difficulty == DifficultyLevel.hard ? 8 : 5;
+    } else {
+      return difficulty == DifficultyLevel.hard ? 8 : 4;
     }
   }
 
-  int _generateTarget(GameMode mode, int bitLen) {
-    int maxVal = (1 << bitLen) - 1;
+  int _generateTarget(int bitLen) {
+    final int maxVal = (1 << bitLen) - 1;
     return _random.nextInt(maxVal) + 1;
   }
 
   void _startTimer() {
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (state.isFrozen) return;
+      if (state.isFrozen || state.isTutorial) return;
 
       if (state.remainingSeconds > 1) {
+        if (state.remainingSeconds == 11) {
+          AudioService.playWarningSFX();
+        }
         state = state.copyWith(remainingSeconds: state.remainingSeconds - 1);
       } else {
         _timer?.cancel();
+        AudioService.playGameOverSFX();
         state = state.copyWith(remainingSeconds: 0, isGameOver: true);
         _submitScoreToFirebase();
       }
