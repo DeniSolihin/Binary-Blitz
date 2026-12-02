@@ -24,6 +24,7 @@ class LobbyScreen extends ConsumerStatefulWidget {
 class _LobbyScreenState extends ConsumerState<LobbyScreen> {
   bool _isMuted = AudioService.isMuted;
   bool _checkedUsernamePrompt = false;
+  bool _isUsernameDialogOpen = false;
 
   @override
   void initState() {
@@ -38,7 +39,10 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
     if (_checkedUsernamePrompt || !mounted) return;
     _checkedUsernamePrompt = true;
 
-    await Future.delayed(const Duration(milliseconds: 500));
+    for (int i = 0; i < 10; i++) {
+      if (ref.read(gameProvider.notifier).isProfileLoaded) break;
+      await Future.delayed(const Duration(milliseconds: 100));
+    }
     if (!mounted) return;
 
     final gameState = ref.read(gameProvider);
@@ -56,12 +60,15 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
   }
 
   Future<void> _showUsernameDialog({String initialValue = ''}) async {
+    if (_isUsernameDialogOpen) return;
+    _isUsernameDialogOpen = true;
+
     final controller = TextEditingController(text: initialValue);
     final accentColor = ref.read(gameProvider).themeAccentColor;
 
     await showDialog(
       context: context,
-      barrierDismissible: false,
+      barrierDismissible: true,
       builder: (dialogContext) {
         return AlertDialog(
           backgroundColor: AppColors.surface,
@@ -89,6 +96,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
               TextField(
                 controller: controller,
                 maxLength: 18,
+                autofocus: true,
                 style: const TextStyle(color: Colors.white),
                 decoration: InputDecoration(
                   hintText: 'Contoh: DeniBlitz',
@@ -103,18 +111,33 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
             ],
           ),
           actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text(
+                'BATAL',
+                style: TextStyle(color: Colors.white54),
+              ),
+            ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
                 backgroundColor: accentColor,
                 foregroundColor: Colors.black,
               ),
-              onPressed: () async {
+              onPressed: () {
                 final text = controller.text.trim();
-                if (text.isNotEmpty) {
-                  await ref.read(gameProvider.notifier).setUsername(text);
-                  if (dialogContext.mounted) {
-                    Navigator.of(dialogContext).pop();
-                  }
+                if (text.isEmpty) return;
+
+                Navigator.of(dialogContext).pop();
+                ref.read(gameProvider.notifier).setUsername(text);
+
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Username "$text" berhasil disimpan!'),
+                      backgroundColor: Colors.green.shade700,
+                      duration: const Duration(seconds: 2),
+                    ),
+                  );
                 }
               },
               child: const Text(
@@ -123,6 +146,291 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
               ),
             ),
           ],
+        );
+      },
+    );
+
+    _isUsernameDialogOpen = false;
+  }
+
+  Future<void> _showSettingsDialog() async {
+    final accentColor = ref.read(gameProvider).themeAccentColor;
+    final currentUsername = ref.read(gameProvider).username;
+
+    await showDialog(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              backgroundColor: AppColors.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: BorderSide(color: accentColor, width: 1.5),
+              ),
+              title: Row(
+                children: [
+                  Icon(Icons.settings, color: accentColor, size: 22),
+                  const SizedBox(width: 8),
+                  Text(
+                    'PENGATURAN',
+                    style: TextStyle(
+                      color: accentColor,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
+                  ),
+                ],
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    decoration: BoxDecoration(
+                      color: AppColors.background,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: SwitchListTile(
+                      activeThumbColor: accentColor,
+                      secondary: Icon(
+                        _isMuted ? Icons.volume_off : Icons.volume_up,
+                        color: accentColor,
+                      ),
+                      title: const Text(
+                        'Musik & Efek Suara',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                        ),
+                      ),
+                      subtitle: Text(
+                        _isMuted ? 'Suara nonaktif' : 'Suara aktif',
+                        style: const TextStyle(
+                          color: Colors.white54,
+                          fontSize: 12,
+                        ),
+                      ),
+                      value: !_isMuted,
+                      onChanged: (_) async {
+                        await AudioService.toggleMute();
+                        setDialogState(() {
+                          _isMuted = AudioService.isMuted;
+                        });
+                        if (mounted) {
+                          setState(() {
+                            _isMuted = AudioService.isMuted;
+                          });
+                        }
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  ListTile(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    tileColor: AppColors.background,
+                    leading: Icon(Icons.person_outline, color: accentColor),
+                    title: const Text(
+                      'Ubah Username Leaderboard',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                    subtitle: Text(
+                      currentUsername.isNotEmpty
+                          ? currentUsername
+                          : 'Belum diatur',
+                      style: const TextStyle(
+                        color: Colors.white54,
+                        fontSize: 12,
+                      ),
+                    ),
+                    trailing: const Icon(Icons.chevron_right,
+                        color: Colors.white54),
+                    onTap: () {
+                      Navigator.of(dialogContext).pop();
+                      _showUsernameDialog(initialValue: currentUsername);
+                    },
+                  ),
+                ],
+              ),
+              actions: [
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: accentColor,
+                    foregroundColor: Colors.black,
+                  ),
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text(
+                    'TUTUP',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _showPvpSetupDialog() async {
+    NumberSystem selectedSystem = NumberSystem.decimal;
+    DifficultyLevel selectedDiff = DifficultyLevel.normal;
+    final accentColor = ref.read(gameProvider).themeAccentColor;
+
+    await showDialog(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              backgroundColor: AppColors.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+                side: const BorderSide(color: AppColors.accentYellow, width: 1.5),
+              ),
+              title: const Text(
+                'PENGATURAN MODE PvP',
+                style: TextStyle(
+                  color: AppColors.accentYellow,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                ),
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    '1. Sistem Bilangan:',
+                    style: TextStyle(
+                      color: Colors.white70,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _DifficultyChip(
+                          title: 'DESIMAL',
+                          subtitle: 'Angka 0–9',
+                          isSelected: selectedSystem == NumberSystem.decimal,
+                          activeColor: accentColor,
+                          onTap: () => setDialogState(
+                              () => selectedSystem = NumberSystem.decimal),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _DifficultyChip(
+                          title: 'HEXADESIMAL',
+                          subtitle: 'Angka & A–F',
+                          isSelected:
+                              selectedSystem == NumberSystem.hexadecimal,
+                          activeColor: AppColors.accentYellow,
+                          onTap: () => setDialogState(
+                              () => selectedSystem = NumberSystem.hexadecimal),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    '2. Tingkat Kesulitan:',
+                    style: TextStyle(
+                      color: Colors.white70,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _DifficultyChip(
+                          title: 'NORMAL',
+                          subtitle: 'Tanpa Power-Up',
+                          isSelected: selectedDiff == DifficultyLevel.normal,
+                          activeColor: accentColor,
+                          onTap: () => setDialogState(
+                              () => selectedDiff = DifficultyLevel.normal),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _DifficultyChip(
+                          title: 'HARD',
+                          subtitle: 'Dengan Power-Up',
+                          isSelected: selectedDiff == DifficultyLevel.hard,
+                          activeColor: Colors.redAccent,
+                          onTap: () => setDialogState(
+                              () => selectedDiff = DifficultyLevel.hard),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.background,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      selectedDiff == DifficultyLevel.hard
+                          ? '• Mode HARD: Muncul Power-Up spesial di pintu (⚡+10s, ❄️Freeze Lawan, 2X Skor, 🛡️Shield 3x, 👑Ulti)!'
+                          : '• Mode NORMAL: Adu cepat konversi biner murni tanpa bantuan bobot angka.',
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 11.5,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text(
+                    'BATAL',
+                    style: TextStyle(color: Colors.white54),
+                  ),
+                ),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.accentYellow,
+                    foregroundColor: Colors.black,
+                  ),
+                  onPressed: () {
+                    Navigator.of(dialogContext).pop();
+                    AudioService.ensureBGMStarted();
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => PvpScreen(
+                          numberSystem: selectedSystem,
+                          difficulty: selectedDiff,
+                        ),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.sports_esports, size: 18),
+                  label: const Text(
+                    'MULAI PvP',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            );
+          },
         );
       },
     );
@@ -186,16 +494,6 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
           ),
         ),
         actions: [
-          IconButton(
-            icon: Icon(
-              _isMuted ? Icons.volume_off : Icons.volume_up,
-              color: accentColor,
-            ),
-            onPressed: () async {
-              await AudioService.toggleMute();
-              setState(() => _isMuted = AudioService.isMuted);
-            },
-          ),
           IconButton(
             icon: const Icon(Icons.shopping_cart, color: AppColors.accentYellow),
             tooltip: 'Toko Tema',
@@ -560,10 +858,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                     label: 'Mode PvP',
                     onTap: () {
                       AudioService.ensureBGMStarted();
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const PvpScreen()),
-                      );
+                      _showPvpSetupDialog();
                     },
                   ),
                   _LobbyMenuTile(
@@ -580,15 +875,12 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                     },
                   ),
                   _LobbyMenuTile(
-                    icon: Icons.storefront,
+                    icon: Icons.settings,
                     color: Colors.orangeAccent,
-                    label: 'Toko Tema',
+                    label: 'Pengaturan',
                     onTap: () {
                       AudioService.ensureBGMStarted();
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const ShopScreen()),
-                      );
+                      _showSettingsDialog();
                     },
                   ),
                   _LobbyMenuTile(

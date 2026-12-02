@@ -55,13 +55,16 @@ class _BinaryBlitzAppState extends State<BinaryBlitzApp>
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'Binary Blitz',
-      theme: ThemeData.dark().copyWith(
-        scaffoldBackgroundColor: AppColors.background,
+    return Listener(
+      onPointerDown: (_) => AudioService.ensureBGMStarted(),
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'Binary Blitz',
+        theme: ThemeData.dark().copyWith(
+          scaffoldBackgroundColor: AppColors.background,
+        ),
+        home: const AuthGate(),
       ),
-      home: const AuthGate(),
     );
   }
 }

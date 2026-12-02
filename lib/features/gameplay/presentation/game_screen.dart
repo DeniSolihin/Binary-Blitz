@@ -2,8 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/constants/app_colors.dart';
 import '../../../core/services/audio_service.dart';
-import '../../../core/services/haptic_service.dart';
-import '../../diagnostic/presentation/post_match_dialog.dart';
 import '../../diagnostic/presentation/quick_reference_sheet.dart';
 import '../domain/game_state.dart';
 import '../providers/game_provider.dart';
@@ -16,46 +14,243 @@ class GameScreen extends ConsumerStatefulWidget {
   ConsumerState<GameScreen> createState() => _GameScreenState();
 }
 
-class _GameScreenState extends ConsumerState<GameScreen> {
-  bool _isFlashing = false;
+class _GameScreenState extends ConsumerState<GameScreen>
+    with WidgetsBindingObserver {
+  bool _isPauseMenuOpen = false;
   bool _isMuted = AudioService.isMuted;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     AudioService.ensureBGMStarted();
   }
 
-  void _triggerFlash() {
-    setState(() => _isFlashing = true);
-    Future.delayed(const Duration(milliseconds: 280), () {
-      if (mounted) {
-        setState(() => _isFlashing = false);
-      }
-    });
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final gameState = ref.read(gameProvider);
+    if ((state == AppLifecycleState.paused ||
+            state == AppLifecycleState.inactive) &&
+        !gameState.isGameOver &&
+        !_isPauseMenuOpen) {
+      _openPauseMenu();
+    }
   }
 
-  String _getFormattedTarget(GameState state) {
-    if (state.numberSystem == NumberSystem.hexadecimal) {
-      final padWidth = state.bitLength == 8 ? 2 : 1;
-      return '0x${state.targetValue.toRadixString(16).toUpperCase().padLeft(padWidth, '0')}';
-    }
-    return '${state.targetValue}';
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
-  String _getTutorialHint(GameState state, int currentSum) {
-    final diff = state.targetValue - currentSum;
-    final statusText = diff > 0
-        ? 'Kurang $diff lagi'
-        : (diff == 0 ? 'Pas!' : 'Kelebihan ${-diff}');
+  Future<void> _openPauseMenu() async {
+    if (_isPauseMenuOpen) return;
+    final gameState = ref.read(gameProvider);
+    if (gameState.isGameOver) return;
 
-    if (state.numberSystem == NumberSystem.hexadecimal) {
-      final hexStr = state.targetValue.toRadixString(16).toUpperCase();
-      return '1 Digit Hex = 4 Pintu Biner  |  0x$hexStr = ${state.targetValue} ($statusText)\n'
-          'Kunci Huruf Hex: A=10, B=11, C=12, D=13, E=14, F=15';
+    _isPauseMenuOpen = true;
+    final notifier = ref.read(gameProvider.notifier);
+    notifier.pauseTimer();
+
+    final accentColor = gameState.themeAccentColor;
+    final modeTitle =
+        '${gameState.numberSystem == NumberSystem.hexadecimal ? "HEXADESIMAL" : "DESIMAL"} • ${gameState.difficulty.name.toUpperCase()}';
+
+    await showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              backgroundColor: AppColors.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+                side: BorderSide(color: accentColor, width: 2),
+              ),
+              title: Column(
+                children: [
+                  Icon(Icons.pause_circle_filled, color: accentColor, size: 42),
+                  const SizedBox(height: 8),
+                  Text(
+                    'PERMAINAN DIJEDA',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: accentColor,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 18,
+                      letterSpacing: 1,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    modeTitle,
+                    style: const TextStyle(
+                      color: Colors.white54,
+                      fontSize: 11.5,
+                    ),
+                  ),
+                ],
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: AppColors.background,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        Column(
+                          children: [
+                            const Text(
+                              'SKOR SAAT INI',
+                              style: TextStyle(
+                                  color: Colors.white54, fontSize: 10),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${ref.read(gameProvider).score}',
+                              style: TextStyle(
+                                color: accentColor,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 18,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Container(width: 1, height: 28, color: Colors.white12),
+                        Column(
+                          children: [
+                            const Text(
+                              'SISA WAKTU',
+                              style: TextStyle(
+                                  color: Colors.white54, fontSize: 10),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              gameState.isTutorial
+                                  ? '∞'
+                                  : '${ref.read(gameProvider).remainingSeconds}s',
+                              style: const TextStyle(
+                                color: Colors.redAccent,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 18,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: accentColor,
+                      foregroundColor: Colors.black,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: () {
+                      Navigator.of(dialogContext).pop();
+                      notifier.resumeTimer();
+                    },
+                    icon: const Icon(Icons.play_arrow),
+                    label: const Text(
+                      'LANJUTKAN',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Colors.white24),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: () {
+                      Navigator.of(dialogContext).pop();
+                      notifier.startNewGame();
+                    },
+                    icon: const Icon(Icons.refresh, size: 18),
+                    label: const Text(
+                      'ULANGI PERMAINAN',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.accentYellow,
+                      side: BorderSide(
+                          color: AppColors.accentYellow.withValues(alpha: 0.5)),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: () async {
+                      await AudioService.toggleMute();
+                      setDialogState(() => _isMuted = AudioService.isMuted);
+                      if (mounted) {
+                        setState(() => _isMuted = AudioService.isMuted);
+                      }
+                    },
+                    icon: Icon(
+                      _isMuted ? Icons.volume_off : Icons.volume_up,
+                      size: 18,
+                    ),
+                    label: Text(
+                      _isMuted ? 'SUARA: NONAKTIF' : 'SUARA: AKTIF',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.redAccent,
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                    ),
+                    onPressed: () {
+                      notifier.stopGame();
+                      Navigator.of(dialogContext).pop();
+                      if (mounted) {
+                        Navigator.of(context).pop();
+                      }
+                    },
+                    icon: const Icon(Icons.home, size: 18),
+                    label: const Text(
+                      'KE LOBBY',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    _isPauseMenuOpen = false;
+  }
+
+  String _formatTarget(GameState gameState) {
+    if (gameState.numberSystem == NumberSystem.hexadecimal) {
+      final pad = gameState.bitLength == 8 ? 2 : 1;
+      return '0x${gameState.targetValue.toRadixString(16).toUpperCase().padLeft(pad, '0')}';
     }
-    return 'Target: ${state.targetValue}  |  Jumlah Pilihanmu: $currentSum ($statusText)\n'
-        'Tekan pintu menjadi 1 agar jumlah angkanya = ${state.targetValue}';
+    return '${gameState.targetValue}';
   }
 
   IconData? _getPowerIcon(PowerType power) {
@@ -92,92 +287,80 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     }
   }
 
-  Widget _buildDoorButton({
+  Widget _buildDoorTile({
     required int index,
     required GameState gameState,
-    required GameNotifier gameNotifier,
     required Color accentColor,
-    required double height,
+    required VoidCallback onTap,
+    double height = 74,
   }) {
-    final bitVal = gameState.doorBits[index];
-    final power = gameState.doorBits.length - 1 - index;
-    final decimalVal = 1 << power;
-    final powerType = gameState.doorPowers[index];
-    final powerIcon = _getPowerIcon(powerType);
-    final powerColor = _getPowerColor(powerType);
+    final val = gameState.doorBits[index];
+    final pType = index < gameState.doorPowers.length
+        ? gameState.doorPowers[index]
+        : PowerType.none;
+    final pIcon = _getPowerIcon(pType);
+    final pColor = _getPowerColor(pType);
+    final bitWeight = 1 << (gameState.bitLength - 1 - index);
 
     return Expanded(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (gameState.isTutorial) ...[
-              Text(
-                '$decimalVal',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Colors.white70,
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(14),
+            child: Container(
+              height: height,
+              decoration: BoxDecoration(
+                color: val == 1 ? accentColor : AppColors.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: val == 1
+                      ? accentColor
+                      : (pIcon != null ? pColor : Colors.white24),
+                  width: pIcon != null ? 2.2 : 1.5,
                 ),
               ),
-              const SizedBox(height: 6),
-            ],
-            Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: () => gameNotifier.toggleBit(index),
-                borderRadius: BorderRadius.circular(14),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 140),
-                  width: double.infinity,
-                  height: height,
-                  decoration: BoxDecoration(
-                    color: bitVal == 1 ? accentColor : AppColors.surface,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: bitVal == 1
-                          ? accentColor
-                          : (powerIcon != null ? powerColor : Colors.white24),
-                      width: powerIcon != null ? 2.4 : 1.6,
-                    ),
-                    boxShadow: bitVal == 1
-                        ? [
-                            BoxShadow(
-                              color: accentColor.withValues(alpha: 0.35),
-                              blurRadius: 10,
-                            )
-                          ]
-                        : null,
-                  ),
-                  child: Stack(
-                    alignment: Alignment.center,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
-                        '$bitVal',
+                        '$val',
                         style: TextStyle(
-                          color: bitVal == 1 ? Colors.black : Colors.white,
-                          fontSize: 28,
+                          color: val == 1 ? Colors.black : Colors.white,
+                          fontSize: 26,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
-                      if (powerIcon != null)
-                        Positioned(
-                          top: 6,
-                          right: 6,
-                          child: Icon(
-                            powerIcon,
-                            size: 16,
-                            color: bitVal == 1 ? Colors.black87 : powerColor,
+                      if (gameState.isTutorial)
+                        Text(
+                          '$bitWeight',
+                          style: TextStyle(
+                            color: val == 1 ? Colors.black87 : Colors.white54,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
                     ],
                   ),
-                ),
+                  if (pIcon != null)
+                    Positioned(
+                      top: 5,
+                      right: 5,
+                      child: Icon(
+                        pIcon,
+                        size: 15,
+                        color: val == 1 ? Colors.black87 : pColor,
+                      ),
+                    ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -188,198 +371,178 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     final gameState = ref.watch(gameProvider);
     final gameNotifier = ref.read(gameProvider.notifier);
     final accentColor = gameState.themeAccentColor;
-    final currentSum = gameNotifier.getCurrentBitSum();
     final isHex = gameState.numberSystem == NumberSystem.hexadecimal;
-    final targetStr = _getFormattedTarget(gameState);
+    final targetStr = _formatTarget(gameState);
+    final isEightBitHex = isHex && gameState.bitLength == 8;
 
-    ref.listen(gameProvider, (previous, next) {
-      if (previous != null && next.score > previous.score) {
-        _triggerFlash();
-      }
-
-      if (next.isGameOver && !(previous?.isGameOver ?? false)) {
-        HapticService.heavyBoom();
-        showDialog(
-          context: context,
-          barrierDismissible: false,
-          builder: (dialogContext) => PostMatchDialog(
-            finalScore: next.score,
-            targetValue: next.targetValue,
-            onRestart: () => gameNotifier.startNewGame(),
-            onBackToLobby: () {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: AppColors.background,
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back, color: Colors.white),
+          onPressed: () {
+            if (!gameState.isGameOver) {
+              _openPauseMenu();
+            } else {
               gameNotifier.stopGame();
-              if (mounted) {
-                Navigator.of(context).pop();
+              Navigator.pop(context);
+            }
+          },
+        ),
+        title: Text(
+          '${isHex ? "HEX" : "DEC"} • ${gameState.difficulty.name.toUpperCase()}',
+          style: TextStyle(
+            color: isHex ? AppColors.accentYellow : accentColor,
+            fontWeight: FontWeight.bold,
+            fontSize: 16,
+            letterSpacing: 1,
+          ),
+        ),
+        actions: [
+          IconButton(
+            icon: Icon(Icons.help_outline, color: accentColor),
+            tooltip: 'Cara Main',
+            onPressed: () async {
+              gameNotifier.pauseTimer();
+              await showDialog(
+                context: context,
+                builder: (_) => const TutorialDialog(),
+              );
+              if (mounted && !ref.read(gameProvider).isGameOver) {
+                gameNotifier.resumeTimer();
               }
             },
           ),
-        );
-      }
-    });
-
-    return PopScope(
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) {
-          gameNotifier.stopGame();
-        }
-      },
-      child: Scaffold(
-        backgroundColor: AppColors.background,
-        appBar: AppBar(
-          backgroundColor: AppColors.surface,
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back, color: Colors.white),
-            tooltip: 'Kembali ke Lobby',
-            onPressed: () {
-              gameNotifier.stopGame();
-              Navigator.pop(context);
+          IconButton(
+            icon: const Icon(Icons.menu_book, color: AppColors.secondaryNeon),
+            tooltip: 'Kamus Konversi',
+            onPressed: () async {
+              gameNotifier.pauseTimer();
+              await showModalBottomSheet(
+                context: context,
+                isScrollControlled: true,
+                backgroundColor: Colors.transparent,
+                builder: (_) => const QuickReferenceSheet(),
+              );
+              if (mounted && !ref.read(gameProvider).isGameOver) {
+                gameNotifier.resumeTimer();
+              }
             },
           ),
-          title: Text(
-            '${isHex ? "HEX" : "DESIMAL"} • ${gameState.difficulty.name.toUpperCase()}',
-            style: TextStyle(
-              color: isHex ? AppColors.accentYellow : accentColor,
-              fontWeight: FontWeight.bold,
-              fontSize: 15,
-            ),
+          IconButton(
+            icon: const Icon(Icons.pause_circle_filled,
+                color: AppColors.accentYellow, size: 28),
+            tooltip: 'Pause Game',
+            onPressed: _openPauseMenu,
           ),
-          actions: [
-            IconButton(
-              icon: Icon(
-                _isMuted ? Icons.volume_off : Icons.volume_up,
-                color: accentColor,
-              ),
-              onPressed: () async {
-                await AudioService.toggleMute();
-                setState(() => _isMuted = AudioService.isMuted);
-              },
-            ),
-            IconButton(
-              icon: Icon(Icons.help_outline, color: accentColor),
-              tooltip: 'Cara Bermain',
-              onPressed: () async {
-                gameNotifier.pauseTimer();
-                await showDialog(
-                  context: context,
-                  builder: (context) => const TutorialDialog(),
-                );
-                gameNotifier.resumeTimer();
-              },
-            ),
-            IconButton(
-              icon: const Icon(Icons.menu_book_outlined,
-                  color: AppColors.secondaryNeon),
-              tooltip: 'Kamus Konversi',
-              onPressed: () async {
-                gameNotifier.pauseTimer();
-                await showModalBottomSheet(
-                  context: context,
-                  isScrollControlled: true,
-                  backgroundColor: Colors.transparent,
-                  builder: (context) => const QuickReferenceSheet(),
-                );
-                gameNotifier.resumeTimer();
-              },
-            ),
-          ],
-        ),
-        body: SafeArea(
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
-            color: _isFlashing
-                ? accentColor.withValues(alpha: 0.18)
-                : Colors.transparent,
-            child: Padding(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 14.0, vertical: 10),
+        ],
+      ),
+      body: SafeArea(
+        child: Stack(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
+                  // Kartu Skor, Koin, Waktu
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      _InfoCard(
-                        label: 'SKOR',
-                        value: '${gameState.score}',
-                        color: accentColor,
+                      Expanded(
+                        child: _GameStatCard(
+                          label: 'SKOR',
+                          value: '${gameState.score}',
+                          valueColor: accentColor,
+                        ),
                       ),
-                      _InfoCard(
-                        label: 'TOTAL KOIN',
-                        value: '${gameState.coins}',
-                        color: AppColors.accentYellow,
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _GameStatCard(
+                          label: 'TOTAL KOIN',
+                          value: '${gameState.coins}',
+                          valueColor: AppColors.accentYellow,
+                        ),
                       ),
-                      _InfoCard(
-                        label: 'WAKTU',
-                        value: gameState.isTutorial
-                            ? '∞'
-                            : (gameState.isFrozen
-                                ? 'FROZEN'
-                                : '${gameState.remainingSeconds}s'),
-                        color: gameState.isTutorial
-                            ? Colors.greenAccent
-                            : (gameState.isFrozen
-                                ? Colors.cyanAccent
-                                : gameState.remainingSeconds <= 10
-                                    ? Colors.redAccent
-                                    : AppColors.secondaryNeon),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _GameStatCard(
+                          label: 'WAKTU',
+                          value: gameState.isTutorial
+                              ? '∞'
+                              : '${gameState.remainingSeconds}s',
+                          valueColor: gameState.isFrozen
+                              ? Colors.cyanAccent
+                              : Colors.redAccent,
+                        ),
                       ),
                     ],
                   ),
+
+                  // Legenda Power-Up (Hard Mode) + Pesan Status
                   Column(
                     children: [
-                      if (gameState.isTutorial)
-                        Container(
-                          width: double.infinity,
-                          margin: const EdgeInsets.only(bottom: 6),
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 9),
-                          decoration: BoxDecoration(
-                            color: Colors.greenAccent.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                                color:
-                                    Colors.greenAccent.withValues(alpha: 0.5)),
-                          ),
-                          child: Text(
-                            _getTutorialHint(gameState, currentSum),
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Colors.greenAccent,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              height: 1.35,
-                            ),
-                          ),
-                        ),
                       if (gameState.isHard)
                         Container(
                           width: double.infinity,
-                          margin: const EdgeInsets.only(bottom: 6),
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 6),
+                              horizontal: 10, vertical: 7),
                           decoration: BoxDecoration(
                             color: AppColors.surface,
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(color: Colors.white12),
                           ),
-                          child: const Text(
-                            '⚡+10s   ❄️Freeze   2X Skor   🛡️Shield 3x   👑Ulti',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: Colors.white70,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                            ),
+                          child: const Wrap(
+                            alignment: WrapAlignment.spaceEvenly,
+                            spacing: 8,
+                            children: [
+                              Text('⚡+10s',
+                                  style: TextStyle(
+                                      color: AppColors.accentYellow,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold)),
+                              Text('❄️Freeze',
+                                  style: TextStyle(
+                                      color: Colors.cyanAccent,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold)),
+                              Text('2X Skor',
+                                  style: TextStyle(
+                                      color: Colors.purpleAccent,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold)),
+                              Text('🛡️Shield 3x',
+                                  style: TextStyle(
+                                      color: Colors.blueAccent,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold)),
+                              Text('👑Ulti',
+                                  style: TextStyle(
+                                      color: Colors.orangeAccent,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold)),
+                            ],
                           ),
                         ),
-                      if (gameState.activePowerMessage != null)
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          margin: const EdgeInsets.only(bottom: 6),
+                      if (gameState.shieldCount > 0) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          '🛡️ Shield Aktif: Sisa ${gameState.shieldCount}x',
+                          style: const TextStyle(
+                            color: Colors.blueAccent,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                      if (gameState.activePowerMessage != null) ...[
+                        const SizedBox(height: 8),
+                        Container(
                           padding: const EdgeInsets.symmetric(
                               horizontal: 14, vertical: 6),
                           decoration: BoxDecoration(
-                            color: accentColor.withValues(alpha: 0.2),
+                            color: accentColor.withValues(alpha: 0.15),
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(color: accentColor),
                           ),
@@ -393,116 +556,48 @@ class _GameScreenState extends ConsumerState<GameScreen> {
                             ),
                           ),
                         ),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          if (gameState.shieldCount > 0)
-                            Container(
-                              margin: const EdgeInsets.symmetric(horizontal: 4),
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: Colors.blueAccent.withValues(alpha: 0.2),
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(color: Colors.blueAccent),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Icon(Icons.shield,
-                                      color: Colors.blueAccent, size: 14),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    'SHIELD: ${gameState.shieldCount}/3',
-                                    style: const TextStyle(
-                                      color: Colors.blueAccent,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          if (gameState.isFrozen)
-                            Container(
-                              margin: const EdgeInsets.symmetric(horizontal: 4),
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: Colors.cyanAccent.withValues(alpha: 0.2),
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(color: Colors.cyanAccent),
-                              ),
-                              child: const Row(
-                                children: [
-                                  Icon(Icons.ac_unit,
-                                      color: Colors.cyanAccent, size: 14),
-                                  SizedBox(width: 4),
-                                  Text(
-                                    'WAKTU BEKU',
-                                    style: TextStyle(
-                                      color: Colors.cyanAccent,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                        ],
-                      ),
+                      ],
                     ],
                   ),
+
+                  // Target Soal
                   Column(
                     children: [
                       Text(
                         isHex
-                            ? 'UBAH KE BINER (${gameState.bitLength == 8 ? "2 DIGIT HEX" : "1 DIGIT HEX"}):'
-                            : 'UBAH KE BINER (DESIMAL):',
+                            ? 'UBAH KE BINER (${isEightBitHex ? "2 DIGIT HEX" : "1 DIGIT HEX"}):'
+                            : 'UBAH KE BINER (${gameState.bitLength} BIT):',
                         style: const TextStyle(
                           color: Colors.white60,
                           fontSize: 12,
-                          letterSpacing: 1.2,
+                          letterSpacing: 1,
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
+                      const SizedBox(height: 10),
+                      Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 36,
-                          vertical: 14,
-                        ),
+                            horizontal: 36, vertical: 18),
                         decoration: BoxDecoration(
                           color: AppColors.surface,
                           borderRadius: BorderRadius.circular(20),
                           border: Border.all(
-                            color: _isFlashing
-                                ? Colors.white
-                                : isHex
-                                    ? AppColors.accentYellow
-                                    : accentColor,
-                            width: _isFlashing ? 3 : 2,
+                            color: isHex ? AppColors.accentYellow : accentColor,
+                            width: 2.2,
                           ),
                           boxShadow: [
                             BoxShadow(
-                              color: _isFlashing
-                                  ? accentColor
-                                  : (isHex
-                                          ? AppColors.accentYellow
-                                          : accentColor)
-                                      .withValues(alpha: 0.28),
-                              blurRadius: _isFlashing ? 24 : 12,
-                              spreadRadius: _isFlashing ? 6 : 2,
+                              color: (isHex
+                                      ? AppColors.accentYellow
+                                      : accentColor)
+                                  .withValues(alpha: 0.2),
+                              blurRadius: 16,
                             ),
                           ],
                         ),
                         child: Text(
                           targetStr,
                           style: TextStyle(
-                            color: _isFlashing
-                                ? accentColor
-                                : isHex
-                                    ? AppColors.accentYellow
-                                    : Colors.white,
+                            color: isHex ? AppColors.accentYellow : accentColor,
                             fontSize: 44,
                             fontWeight: FontWeight.bold,
                           ),
@@ -510,111 +605,197 @@ class _GameScreenState extends ConsumerState<GameScreen> {
                       ),
                     ],
                   ),
-                  if (isHex && gameState.doorBits.length == 8)
+
+                  // Tombol Pintu Biner
+                  if (isEightBitHex)
                     Column(
                       children: [
                         Text(
                           'DIGIT KIRI (${targetStr[2]}) — 4 BIT ATAS',
                           style: const TextStyle(
                             color: AppColors.accentYellow,
-                            fontSize: 11,
+                            fontSize: 11.5,
                             fontWeight: FontWeight.bold,
-                            letterSpacing: 0.8,
                           ),
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 8),
                         Row(
                           children: List.generate(
                             4,
-                            (index) => _buildDoorButton(
-                              index: index,
+                            (idx) => _buildDoorTile(
+                              index: idx,
                               gameState: gameState,
-                              gameNotifier: gameNotifier,
                               accentColor: accentColor,
-                              height: 68,
+                              onTap: () => gameNotifier.toggleBit(idx),
+                              height: 70,
                             ),
                           ),
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 14),
                         Text(
                           'DIGIT KANAN (${targetStr[3]}) — 4 BIT BAWAH',
                           style: const TextStyle(
                             color: AppColors.accentYellow,
-                            fontSize: 11,
+                            fontSize: 11.5,
                             fontWeight: FontWeight.bold,
-                            letterSpacing: 0.8,
                           ),
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 8),
                         Row(
                           children: List.generate(
                             4,
-                            (i) => _buildDoorButton(
+                            (i) => _buildDoorTile(
                               index: i + 4,
                               gameState: gameState,
-                              gameNotifier: gameNotifier,
                               accentColor: accentColor,
-                              height: 68,
+                              onTap: () => gameNotifier.toggleBit(i + 4),
+                              height: 70,
                             ),
                           ),
                         ),
                       ],
                     )
                   else
-                    Row(
-                      children: List.generate(
-                        gameState.doorBits.length,
-                        (index) => _buildDoorButton(
-                          index: index,
-                          gameState: gameState,
-                          gameNotifier: gameNotifier,
-                          accentColor: accentColor,
-                          height: 86,
+                    Column(
+                      children: [
+                        Text(
+                          gameState.isTutorial
+                              ? 'KETUK PINTU SESUAI BOBOT ANGKA DI BAWAHNYA'
+                              : 'KETUK PINTU BINER UNTUK MENCAPAI TARGET',
+                          style: const TextStyle(
+                            color: Colors.white54,
+                            fontSize: 11,
+                          ),
                         ),
-                      ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: List.generate(
+                            gameState.bitLength,
+                            (idx) => _buildDoorTile(
+                              index: idx,
+                              gameState: gameState,
+                              accentColor: accentColor,
+                              onTap: () => gameNotifier.toggleBit(idx),
+                              height: 84,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                 ],
               ),
             ),
-          ),
+
+            // Overlay Game Over
+            if (gameState.isGameOver)
+              Container(
+                color: Colors.black87,
+                child: Center(
+                  child: Container(
+                    margin: const EdgeInsets.all(24),
+                    padding: const EdgeInsets.all(24),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: accentColor, width: 2),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'WAKTU HABIS!',
+                          style: TextStyle(
+                            color: Colors.redAccent,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 22,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Text(
+                          'Skor Akhir: ${gameState.score}',
+                          style: TextStyle(
+                            color: accentColor,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 24,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Rekor Tertinggi: ${gameState.highScore}',
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 14,
+                          ),
+                        ),
+                        const SizedBox(height: 22),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: [
+                            OutlinedButton(
+                              onPressed: () {
+                                gameNotifier.stopGame();
+                                Navigator.pop(context);
+                              },
+                              child: const Text('KE LOBBY'),
+                            ),
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: accentColor,
+                                foregroundColor: Colors.black,
+                              ),
+                              onPressed: () => gameNotifier.startNewGame(),
+                              child: const Text(
+                                'MAIN LAGI',
+                                style: TextStyle(fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _InfoCard extends StatelessWidget {
+class _GameStatCard extends StatelessWidget {
   final String label;
   final String value;
-  final Color color;
+  final Color valueColor;
 
-  const _InfoCard({
+  const _GameStatCard({
     required this.label,
     required this.value,
-    required this.color,
+    required this.valueColor,
   });
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.symmetric(vertical: 10),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white12),
       ),
       child: Column(
         children: [
           Text(
             label,
-            style: const TextStyle(color: Colors.white38, fontSize: 10),
+            style: const TextStyle(color: Colors.white54, fontSize: 10),
           ),
-          const SizedBox(height: 2),
+          const SizedBox(height: 4),
           Text(
             value,
             style: TextStyle(
-              color: color,
+              color: valueColor,
               fontWeight: FontWeight.bold,
-              fontSize: 16,
+              fontSize: 20,
             ),
           ),
         ],

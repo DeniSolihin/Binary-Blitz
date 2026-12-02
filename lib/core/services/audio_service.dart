@@ -14,49 +14,72 @@ class AudioService {
 
   static bool get isMuted => _isMuted;
 
+  static AudioContext _noFocusContext() {
+    return AudioContext(
+      android: const AudioContextAndroid(
+        isSpeakerphoneOn: false,
+        stayAwake: false,
+        contentType: AndroidContentType.music,
+        usageType: AndroidUsageType.game,
+        audioFocus: AndroidAudioFocus.none,
+      ),
+    );
+  }
+
   static Future<void> _configurePlayers() async {
     if (_isConfigured) return;
+    _isConfigured = true;
     try {
-      await AudioPlayer.global.setAudioContext(
-        AudioContext(
-          android: const AudioContextAndroid(
-            isSpeakerphoneOn: false,
-            stayAwake: false,
-            contentType: AndroidContentType.music,
-            usageType: AndroidUsageType.game,
-            audioFocus: AndroidAudioFocus.none,
-          ),
-        ),
-      );
+      final ctx = _noFocusContext();
+      await AudioPlayer.global.setAudioContext(ctx);
+      await _bgmPlayer.setAudioContext(ctx);
+      await _sfxPlayer.setAudioContext(ctx);
+      await _victoryPlayer.setAudioContext(ctx);
+      await _warningPlayer.setAudioContext(ctx);
+
       await _bgmPlayer.setPlayerMode(PlayerMode.mediaPlayer);
       await _bgmPlayer.setReleaseMode(ReleaseMode.loop);
-      _isConfigured = true;
+
+      await _sfxPlayer.setPlayerMode(PlayerMode.lowLatency);
+      await _victoryPlayer.setPlayerMode(PlayerMode.lowLatency);
+
+      _bgmPlayer.onPlayerComplete.listen((_) {
+        if (!_isMuted) {
+          _startBgmInternal();
+        }
+      });
     } catch (e) {
-      debugPrint('Audio global context error: $e');
+      debugPrint('Audio config error: $e');
     }
   }
 
-  static Future<void> playBGM() async {
+  static Future<void> _startBgmInternal() async {
     if (_isMuted || _isStartingBgm) return;
-    await _configurePlayers();
     if (_bgmPlayer.state == PlayerState.playing) return;
 
     _isStartingBgm = true;
     try {
       await _bgmPlayer.setReleaseMode(ReleaseMode.loop);
-      await _bgmPlayer.setVolume(0.45);
+      await _bgmPlayer.setVolume(0.75);
       await _bgmPlayer.play(AssetSource('audio/bgm.mp3'));
     } catch (e) {
-      debugPrint('BGM error: $e');
+      debugPrint('BGM play error: $e');
     } finally {
       _isStartingBgm = false;
     }
   }
 
+  static Future<void> playBGM() async {
+    if (_isMuted) return;
+    await _configurePlayers();
+    await _startBgmInternal();
+  }
+
   static Future<void> ensureBGMStarted() async {
-    if (_isMuted || _isStartingBgm) return;
+    if (_isMuted) return;
+    await _configurePlayers();
     if (_bgmPlayer.state != PlayerState.playing) {
-      await playBGM();
+      await _startBgmInternal();
     }
   }
 
@@ -74,10 +97,10 @@ class AudioService {
       if (_bgmPlayer.state == PlayerState.paused) {
         await _bgmPlayer.resume();
       } else if (_bgmPlayer.state != PlayerState.playing) {
-        await playBGM();
+        await _startBgmInternal();
       }
     } catch (_) {
-      await playBGM();
+      await _startBgmInternal();
     }
   }
 

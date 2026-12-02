@@ -18,6 +18,7 @@ class GameNotifier extends StateNotifier<GameState> {
   final LeaderboardService _leaderboardService = LeaderboardService();
   bool _isPaused = false;
   bool _hasPlayedRecordThisMatch = false;
+  bool isProfileLoaded = false;
 
   GameNotifier()
       : super(
@@ -68,6 +69,7 @@ class GameNotifier extends StateNotifier<GameState> {
   void resetForLogout() {
     _timer?.cancel();
     _freezeTimer?.cancel();
+    isProfileLoaded = false;
     state = state.copyWith(
       score: 0,
       coins: 0,
@@ -82,7 +84,6 @@ class GameNotifier extends StateNotifier<GameState> {
   }
 
   Future<void> _onAuthChanged(User? user) async {
-    // Reset langsung ke 0 setiap kali status akun berubah agar data akun lama tidak tertinggal
     resetForLogout();
     final uidKey = _resolveUid(user);
     await _loadProgressForUid(uidKey, user);
@@ -109,14 +110,15 @@ class GameNotifier extends StateNotifier<GameState> {
       unlockedThemes: savedUnlocked.isEmpty ? ['default'] : savedUnlocked,
       username: savedUsername,
     );
+    isProfileLoaded = true;
 
-    // Sinkronkan dengan Firestore jika login dengan akun Google (bukan Guest)
     if (isFirebaseInitialized && user != null && !user.isAnonymous) {
       try {
         final doc = await FirebaseFirestore.instance
             .collection('users')
             .doc(uidKey)
-            .get();
+            .get()
+            .timeout(const Duration(seconds: 5));
         if (doc.exists && doc.data() != null && mounted) {
           final data = doc.data()!;
           final remoteCoins = (data['coins'] as num?)?.toInt() ?? 0;
@@ -149,17 +151,7 @@ class GameNotifier extends StateNotifier<GameState> {
       }
     }
 
-    // Jika akun sudah punya rekor skor > 0, langsung daftarkan ke Global Leaderboard
-    if (state.highScore > 0) {
-      final effectiveName = state.username.isNotEmpty
-          ? state.username
-          : _defaultUsernameFor(user, uidKey);
-      await _leaderboardService.submitScore(
-        userId: uidKey,
-        username: effectiveName,
-        score: state.highScore,
-      );
-    }
+    syncHighScoreToLeaderboard();
   }
 
   Future<void> setUsername(String newName) async {
@@ -171,15 +163,14 @@ class GameNotifier extends StateNotifier<GameState> {
     final uidKey = _resolveUid(user);
 
     state = state.copyWith(username: cleaned);
-    await _saveProgress();
+    await _saveLocalOnly(uidKey);
 
-    if (state.highScore > 0) {
-      await _leaderboardService.submitScore(
-        userId: uidKey,
-        username: cleaned,
-        score: state.highScore,
-      );
-    }
+    _saveProgress();
+    _leaderboardService.submitScore(
+      userId: uidKey,
+      username: cleaned,
+      score: max(state.score, state.highScore),
+    );
   }
 
   Future<void> _saveLocalOnly(String uidKey) async {
@@ -209,7 +200,7 @@ class GameNotifier extends StateNotifier<GameState> {
           'activeTheme': state.activeTheme,
           'unlockedThemes': state.unlockedThemes,
           'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
+        }, SetOptions(merge: true)).timeout(const Duration(seconds: 5));
       } catch (e) {
         debugPrint('Firestore user save error: $e');
       }
@@ -448,9 +439,7 @@ class GameNotifier extends StateNotifier<GameState> {
     );
 
     _saveProgress();
-    if (isBeatHighScore) {
-      syncHighScoreToLeaderboard();
-    }
+    syncHighScoreToLeaderboard();
   }
 
   void _activateFreezeTime() {
@@ -518,14 +507,14 @@ class GameNotifier extends StateNotifier<GameState> {
 
   Future<void> syncHighScoreToLeaderboard() async {
     final bestScore = max(state.score, state.highScore);
-    if (bestScore <= 0) return;
-
     final user =
         isFirebaseInitialized ? FirebaseAuth.instance.currentUser : null;
     final uidKey = _resolveUid(user);
     final name = state.username.isNotEmpty
         ? state.username
         : _defaultUsernameFor(user, uidKey);
+
+    if (bestScore <= 0 && state.username.isEmpty) return;
 
     await _leaderboardService.submitScore(
       userId: uidKey,
