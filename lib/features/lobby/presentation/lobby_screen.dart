@@ -39,18 +39,22 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
     if (_checkedUsernamePrompt || !mounted) return;
     _checkedUsernamePrompt = true;
 
-    // Tunggu sampai data lokal & Firestore selesai dimuat penuh (maksimal 6 detik)
-    for (int i = 0; i < 60; i++) {
-      if (ref.read(gameProvider.notifier).isProfileLoaded) break;
+    final user =
+        isFirebaseInitialized ? FirebaseAuth.instance.currentUser : null;
+    final expectedUid =
+        (user != null && user.uid.isNotEmpty) ? user.uid : 'guest_local';
+
+    for (int i = 0; i < 80; i++) {
+      if (ref.read(gameProvider.notifier).loadedUid == expectedUid) break;
       await Future.delayed(const Duration(milliseconds: 100));
     }
     if (!mounted) return;
 
-    // Hanya tampilkan popup username jika akun benar-benar baru / belum punya username
+    final notifier = ref.read(gameProvider.notifier);
+    if (notifier.loadedUid != expectedUid) return;
+
     final gameState = ref.read(gameProvider);
     if (gameState.username.trim().isEmpty) {
-      final user =
-          isFirebaseInitialized ? FirebaseAuth.instance.currentUser : null;
       final suggestion = (user?.displayName != null &&
               user!.displayName!.trim().isNotEmpty)
           ? user.displayName!.trim()
@@ -524,7 +528,6 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Kartu Profil Ringkas
               Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -568,8 +571,6 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-
-              // Kartu Statistik Pemain
               Container(
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 decoration: BoxDecoration(
@@ -604,8 +605,6 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                 ),
               ),
               const SizedBox(height: 18),
-
-              // 1. Pilih Sistem Bilangan
               const Text(
                 '1. PILIH SISTEM BILANGAN',
                 style: TextStyle(
@@ -650,8 +649,6 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                 ],
               ),
               const SizedBox(height: 18),
-
-              // 2. Pilih Tingkat Kesulitan
               const Text(
                 '2. PILIH TINGKAT KESULITAN',
                 style: TextStyle(
@@ -707,8 +704,6 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                 ],
               ),
               const SizedBox(height: 12),
-
-              // Kotak Penjelasan Aturan
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
@@ -749,8 +744,6 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                 ),
               ),
               const SizedBox(height: 16),
-
-              // Tombol Mulai Bermain
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: accentColor,
@@ -779,8 +772,6 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                 ),
               ),
               const SizedBox(height: 20),
-
-              // Fitur & Panduan Belajar (Simetris: 2 Kartu Utama + 3 Kartu Panduan & Pengaturan)
               const Text(
                 'FITUR & PANDUAN BELAJAR',
                 style: TextStyle(
