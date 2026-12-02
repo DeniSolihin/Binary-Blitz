@@ -1,29 +1,36 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/constants/app_colors.dart';
 import '../../../main.dart';
+import '../../gameplay/providers/game_provider.dart';
 import '../data/leaderboard_service.dart';
 
-class LeaderboardScreen extends StatefulWidget {
+class LeaderboardScreen extends ConsumerStatefulWidget {
   const LeaderboardScreen({super.key});
 
   @override
-  State<LeaderboardScreen> createState() => _LeaderboardScreenState();
+  ConsumerState<LeaderboardScreen> createState() => _LeaderboardScreenState();
 }
 
-class _LeaderboardScreenState extends State<LeaderboardScreen> {
+class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
   final LeaderboardService _service = LeaderboardService();
   late Future<List<LeaderboardEntry>> _scoresFuture;
 
   @override
   void initState() {
     super.initState();
-    _scoresFuture = _service.fetchTopScores();
+    _scoresFuture = _syncAndFetch();
+  }
+
+  Future<List<LeaderboardEntry>> _syncAndFetch() async {
+    await ref.read(gameProvider.notifier).syncHighScoreToLeaderboard();
+    return _service.fetchTopScores();
   }
 
   void _refresh() {
     setState(() {
-      _scoresFuture = _service.fetchTopScores();
+      _scoresFuture = _syncAndFetch();
     });
   }
 
@@ -77,7 +84,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                     border: Border.all(color: Colors.orangeAccent),
                   ),
                   child: const Text(
-                    'Info: Firestore Rules di Firebase Console masih tertutup. Buka Firestore Database → Rules lalu ubah menjadi: allow read, write: if request.auth != null;',
+                    'Info: Firestore Rules masih tertutup. Pastikan Rules berisi: allow read, write: if request.auth != null;',
                     style: TextStyle(color: Colors.orangeAccent, fontSize: 11.5),
                   ),
                 ),
@@ -95,8 +102,10 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                         itemBuilder: (context, index) {
                           final item = entries[index];
                           final rank = index + 1;
-                          final isMe =
-                              currentUid != null && item.userId == currentUid;
+                          final isMe = (currentUid != null &&
+                                  item.userId == currentUid) ||
+                              (currentUid == null &&
+                                  item.userId == 'guest_local');
 
                           Color rankColor = Colors.white70;
                           if (rank == 1) rankColor = AppColors.accentYellow;

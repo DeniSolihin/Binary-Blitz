@@ -37,25 +37,59 @@ class GameNotifier extends StateNotifier<GameState> {
             streakDays: 1,
             activeTheme: 'default',
             unlockedThemes: const ['default'],
+            username: '',
           ),
         ) {
-    _loadSavedProgress();
     if (isFirebaseInitialized) {
-      _authSub = FirebaseAuth.instance.authStateChanges().listen((_) {
-        _loadSavedProgress();
+      _onAuthChanged(FirebaseAuth.instance.currentUser);
+      _authSub = FirebaseAuth.instance.authStateChanges().listen((user) {
+        _onAuthChanged(user);
       });
+    } else {
+      _loadProgressForUid('guest_local', null);
     }
   }
 
-  String _getCurrentUserKey() {
-    if (!isFirebaseInitialized) return 'guest_local';
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    return (uid != null && uid.isNotEmpty) ? uid : 'guest_local';
+  String _resolveUid(User? user) {
+    if (user != null && user.uid.isNotEmpty) return user.uid;
+    return 'guest_local';
   }
 
-  Future<void> _loadSavedProgress() async {
+  String _defaultUsernameFor(User? user, String uidKey) {
+    if (user?.displayName != null && user!.displayName!.trim().isNotEmpty) {
+      return user.displayName!.trim();
+    }
+    if (user?.email != null && user!.email!.contains('@')) {
+      return user.email!.split('@').first;
+    }
+    return 'Player_${uidKey.substring(0, min(5, uidKey.length))}';
+  }
+
+  void resetForLogout() {
+    _timer?.cancel();
+    _freezeTimer?.cancel();
+    state = state.copyWith(
+      score: 0,
+      coins: 0,
+      highScore: 0,
+      totalSolved: 0,
+      activeTheme: 'default',
+      unlockedThemes: const ['default'],
+      username: '',
+      isGameOver: false,
+      clearPowerMessage: true,
+    );
+  }
+
+  Future<void> _onAuthChanged(User? user) async {
+    // Reset langsung ke 0 setiap kali status akun berubah agar data akun lama tidak tertinggal
+    resetForLogout();
+    final uidKey = _resolveUid(user);
+    await _loadProgressForUid(uidKey, user);
+  }
+
+  Future<void> _loadProgressForUid(String uidKey, User? user) async {
     final prefs = await SharedPreferences.getInstance();
-    final uidKey = _getCurrentUserKey();
 
     int savedCoins = prefs.getInt('bb_${uidKey}_coins') ?? 0;
     int savedHighScore = prefs.getInt('bb_${uidKey}_high_score') ?? 0;
@@ -64,6 +98,7 @@ class GameNotifier extends StateNotifier<GameState> {
         prefs.getString('bb_${uidKey}_active_theme') ?? 'default';
     List<String> savedUnlocked =
         prefs.getStringList('bb_${uidKey}_unlocked_themes') ?? ['default'];
+    String savedUsername = prefs.getString('bb_${uidKey}_username') ?? '';
 
     if (!mounted) return;
     state = state.copyWith(
@@ -72,12 +107,11 @@ class GameNotifier extends StateNotifier<GameState> {
       totalSolved: savedTotalSolved,
       activeTheme: savedTheme,
       unlockedThemes: savedUnlocked.isEmpty ? ['default'] : savedUnlocked,
+      username: savedUsername,
     );
 
-    // Sinkronkan dengan Firestore untuk akun Google jika tersedia
-    if (isFirebaseInitialized &&
-        FirebaseAuth.instance.currentUser != null &&
-        !(FirebaseAuth.instance.currentUser!.isAnonymous)) {
+    // Sinkronkan dengan Firestore jika login dengan akun Google (bukan Guest)
+    if (isFirebaseInitialized && user != null && !user.isAnonymous) {
       try {
         final doc = await FirebaseFirestore.instance
             .collection('users')
@@ -88,6 +122,7 @@ class GameNotifier extends StateNotifier<GameState> {
           final remoteCoins = (data['coins'] as num?)?.toInt() ?? 0;
           final remoteHigh = (data['highScore'] as num?)?.toInt() ?? 0;
           final remoteSolved = (data['totalSolved'] as num?)?.toInt() ?? 0;
+          final remoteUsername = (data['username'] ?? '').toString().trim();
           final remoteThemes = List<String>.from(
               data['unlockedThemes'] ?? const ['default']);
 
@@ -97,39 +132,77 @@ class GameNotifier extends StateNotifier<GameState> {
             'default',
           }.toList();
 
+          final finalUsername =
+              savedUsername.isNotEmpty ? savedUsername : remoteUsername;
+
           state = state.copyWith(
             coins: max(savedCoins, remoteCoins),
             highScore: max(savedHighScore, remoteHigh),
             totalSolved: max(savedTotalSolved, remoteSolved),
             unlockedThemes: mergedUnlocked,
+            username: finalUsername,
           );
-          await _saveLocalOnly();
+          await _saveLocalOnly(uidKey);
         }
       } catch (e) {
         debugPrint('User profile sync skipped: $e');
       }
     }
+
+    // Jika akun sudah punya rekor skor > 0, langsung daftarkan ke Global Leaderboard
+    if (state.highScore > 0) {
+      final effectiveName = state.username.isNotEmpty
+          ? state.username
+          : _defaultUsernameFor(user, uidKey);
+      await _leaderboardService.submitScore(
+        userId: uidKey,
+        username: effectiveName,
+        score: state.highScore,
+      );
+    }
   }
 
-  Future<void> _saveLocalOnly() async {
+  Future<void> setUsername(String newName) async {
+    final cleaned = newName.trim();
+    if (cleaned.isEmpty) return;
+
+    final user =
+        isFirebaseInitialized ? FirebaseAuth.instance.currentUser : null;
+    final uidKey = _resolveUid(user);
+
+    state = state.copyWith(username: cleaned);
+    await _saveProgress();
+
+    if (state.highScore > 0) {
+      await _leaderboardService.submitScore(
+        userId: uidKey,
+        username: cleaned,
+        score: state.highScore,
+      );
+    }
+  }
+
+  Future<void> _saveLocalOnly(String uidKey) async {
     final prefs = await SharedPreferences.getInstance();
-    final uidKey = _getCurrentUserKey();
     await prefs.setInt('bb_${uidKey}_coins', state.coins);
     await prefs.setInt('bb_${uidKey}_high_score', state.highScore);
     await prefs.setInt('bb_${uidKey}_total_solved', state.totalSolved);
     await prefs.setString('bb_${uidKey}_active_theme', state.activeTheme);
     await prefs.setStringList(
         'bb_${uidKey}_unlocked_themes', state.unlockedThemes);
+    await prefs.setString('bb_${uidKey}_username', state.username);
   }
 
   Future<void> _saveProgress() async {
-    await _saveLocalOnly();
-    if (isFirebaseInitialized &&
-        FirebaseAuth.instance.currentUser != null &&
-        !(FirebaseAuth.instance.currentUser!.isAnonymous)) {
-      final uidKey = _getCurrentUserKey();
+    final user =
+        isFirebaseInitialized ? FirebaseAuth.instance.currentUser : null;
+    final uidKey = _resolveUid(user);
+    await _saveLocalOnly(uidKey);
+
+    if (isFirebaseInitialized && user != null && !user.isAnonymous) {
       try {
         await FirebaseFirestore.instance.collection('users').doc(uidKey).set({
+          'username': state.username,
           'coins': state.coins,
           'highScore': state.highScore,
           'totalSolved': state.totalSolved,
@@ -332,9 +405,9 @@ class GameNotifier extends StateNotifier<GameState> {
     }
 
     final newScore = state.score + earnedScore;
-    final bool isNewRecord = newScore > state.highScore &&
-        state.highScore > 0 &&
-        !_hasPlayedRecordThisMatch;
+    final bool isBeatHighScore = newScore > state.highScore;
+    final bool isNewRecord =
+        isBeatHighScore && state.highScore > 0 && !_hasPlayedRecordThisMatch;
     final newHighScore = max(state.highScore, newScore);
     final newTotalSolved = state.totalSolved + 1;
     final newCoins = state.coins + earnedCoins;
@@ -375,6 +448,9 @@ class GameNotifier extends StateNotifier<GameState> {
     );
 
     _saveProgress();
+    if (isBeatHighScore) {
+      syncHighScoreToLeaderboard();
+    }
   }
 
   void _activateFreezeTime() {
@@ -431,7 +507,7 @@ class GameNotifier extends StateNotifier<GameState> {
     if (gameOver) {
       _timer?.cancel();
       AudioService.playGameOverSFX();
-      _submitScoreToFirebase();
+      syncHighScoreToLeaderboard();
     } else {
       AudioService.updateCountdownWarning(
         updatedTime,
@@ -440,21 +516,21 @@ class GameNotifier extends StateNotifier<GameState> {
     }
   }
 
-  Future<void> _submitScoreToFirebase() async {
-    if (state.score <= 0) return;
+  Future<void> syncHighScoreToLeaderboard() async {
+    final bestScore = max(state.score, state.highScore);
+    if (bestScore <= 0) return;
+
     final user =
         isFirebaseInitialized ? FirebaseAuth.instance.currentUser : null;
-    final uid = user?.uid ?? 'guest_local';
-    final name = (user?.displayName != null && user!.displayName!.isNotEmpty)
-        ? user.displayName!
-        : (user?.email != null && user!.email!.isNotEmpty
-            ? user.email!.split('@').first
-            : 'Guest_${uid.substring(0, min(5, uid.length))}');
+    final uidKey = _resolveUid(user);
+    final name = state.username.isNotEmpty
+        ? state.username
+        : _defaultUsernameFor(user, uidKey);
 
     await _leaderboardService.submitScore(
-      userId: uid,
+      userId: uidKey,
       username: name,
-      score: state.score,
+      score: bestScore,
     );
   }
 
@@ -513,7 +589,7 @@ class GameNotifier extends StateNotifier<GameState> {
         _timer?.cancel();
         AudioService.playGameOverSFX();
         state = state.copyWith(remainingSeconds: 0, isGameOver: true);
-        _submitScoreToFirebase();
+        syncHighScoreToLeaderboard();
       }
     });
   }

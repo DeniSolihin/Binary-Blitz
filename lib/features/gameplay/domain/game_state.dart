@@ -19,33 +19,35 @@ class GameState {
   final bool isGameOver;
   final bool isFrozen;
   final int shieldCount;
+  final String? activePowerMessage;
   final NumberSystem numberSystem;
   final DifficultyLevel difficulty;
   final int coins;
   final int streakDays;
   final String activeTheme;
   final List<String> unlockedThemes;
-  final String? activePowerMessage;
+  final String username;
 
-  GameState({
+  const GameState({
     required this.targetValue,
     required this.doorBits,
     required this.doorPowers,
     required this.bitLength,
     required this.score,
-    this.highScore = 0,
-    this.totalSolved = 0,
+    required this.highScore,
+    required this.totalSolved,
     required this.remainingSeconds,
     required this.isGameOver,
     this.isFrozen = false,
     this.shieldCount = 0,
+    this.activePowerMessage,
     required this.numberSystem,
     required this.difficulty,
     required this.coins,
     required this.streakDays,
     required this.activeTheme,
     required this.unlockedThemes,
-    this.activePowerMessage,
+    this.username = '',
   });
 
   bool get isTutorial => difficulty == DifficultyLevel.tutorial;
@@ -53,13 +55,12 @@ class GameState {
 
   Color get themeAccentColor {
     switch (activeTheme) {
-      case 'cyberpunk':
-        return Colors.pinkAccent;
-      case 'retro_gold':
+      case 'cyber_pink':
+        return AppColors.secondaryNeon;
+      case 'gold_matrix':
         return AppColors.accentYellow;
-      case 'ice_frost':
+      case 'ice_blue':
         return Colors.cyanAccent;
-      case 'default':
       default:
         return AppColors.primaryNeon;
     }
@@ -77,14 +78,15 @@ class GameState {
     bool? isGameOver,
     bool? isFrozen,
     int? shieldCount,
+    String? activePowerMessage,
+    bool clearPowerMessage = false,
     NumberSystem? numberSystem,
     DifficultyLevel? difficulty,
     int? coins,
     int? streakDays,
     String? activeTheme,
     List<String>? unlockedThemes,
-    String? activePowerMessage,
-    bool clearPowerMessage = false,
+    String? username,
   }) {
     return GameState(
       targetValue: targetValue ?? this.targetValue,
@@ -98,15 +100,16 @@ class GameState {
       isGameOver: isGameOver ?? this.isGameOver,
       isFrozen: isFrozen ?? this.isFrozen,
       shieldCount: shieldCount ?? this.shieldCount,
+      activePowerMessage: clearPowerMessage
+          ? null
+          : (activePowerMessage ?? this.activePowerMessage),
       numberSystem: numberSystem ?? this.numberSystem,
       difficulty: difficulty ?? this.difficulty,
       coins: coins ?? this.coins,
       streakDays: streakDays ?? this.streakDays,
       activeTheme: activeTheme ?? this.activeTheme,
       unlockedThemes: unlockedThemes ?? this.unlockedThemes,
-      activePowerMessage: clearPowerMessage
-          ? null
-          : (activePowerMessage ?? this.activePowerMessage),
+      username: username ?? this.username,
     );
   }
 }

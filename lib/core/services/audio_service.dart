@@ -9,6 +9,7 @@ class AudioService {
 
   static bool _isMuted = false;
   static bool _isConfigured = false;
+  static bool _isStartingBgm = false;
   static bool _isWarningActive = false;
 
   static bool get isMuted => _isMuted;
@@ -27,6 +28,8 @@ class AudioService {
           ),
         ),
       );
+      await _bgmPlayer.setPlayerMode(PlayerMode.mediaPlayer);
+      await _bgmPlayer.setReleaseMode(ReleaseMode.loop);
       _isConfigured = true;
     } catch (e) {
       debugPrint('Audio global context error: $e');
@@ -34,20 +37,24 @@ class AudioService {
   }
 
   static Future<void> playBGM() async {
-    if (_isMuted) return;
+    if (_isMuted || _isStartingBgm) return;
     await _configurePlayers();
+    if (_bgmPlayer.state == PlayerState.playing) return;
+
+    _isStartingBgm = true;
     try {
-      if (_bgmPlayer.state == PlayerState.playing) return;
       await _bgmPlayer.setReleaseMode(ReleaseMode.loop);
       await _bgmPlayer.setVolume(0.45);
       await _bgmPlayer.play(AssetSource('audio/bgm.mp3'));
     } catch (e) {
       debugPrint('BGM error: $e');
+    } finally {
+      _isStartingBgm = false;
     }
   }
 
   static Future<void> ensureBGMStarted() async {
-    if (_isMuted) return;
+    if (_isMuted || _isStartingBgm) return;
     if (_bgmPlayer.state != PlayerState.playing) {
       await playBGM();
     }
@@ -66,7 +73,7 @@ class AudioService {
     try {
       if (_bgmPlayer.state == PlayerState.paused) {
         await _bgmPlayer.resume();
-      } else {
+      } else if (_bgmPlayer.state != PlayerState.playing) {
         await playBGM();
       }
     } catch (_) {
@@ -93,7 +100,7 @@ class AudioService {
   static Future<void> _playSfx(String fileName, {double volume = 1.0}) async {
     if (_isMuted) return;
     await _configurePlayers();
-    await ensureBGMStarted();
+    ensureBGMStarted();
     try {
       await _sfxPlayer.stop();
       await _sfxPlayer.setVolume(volume);
@@ -140,7 +147,7 @@ class AudioService {
     }
 
     await _configurePlayers();
-    await ensureBGMStarted();
+    ensureBGMStarted();
 
     if (!_isWarningActive) {
       _isWarningActive = true;

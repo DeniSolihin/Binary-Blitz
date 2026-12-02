@@ -1,11 +1,10 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/constants/app_colors.dart';
 import '../../../core/services/audio_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../main.dart';
-import '../../auth/presentation/login_screen.dart';
-import '../../daily_blitz/presentation/daily_blitz_dialog.dart';
 import '../../diagnostic/presentation/quick_reference_sheet.dart';
 import '../../gameplay/domain/game_state.dart';
 import '../../gameplay/presentation/game_screen.dart';
@@ -13,7 +12,6 @@ import '../../gameplay/presentation/widgets/tutorial_dialog.dart';
 import '../../gameplay/providers/game_provider.dart';
 import '../../leaderboard/presentation/leaderboard_screen.dart';
 import '../../pvp_battle/presentation/pvp_screen.dart';
-import '../../shop/presentation/achievements_screen.dart';
 import '../../shop/presentation/shop_screen.dart';
 
 class LobbyScreen extends ConsumerStatefulWidget {
@@ -25,41 +23,137 @@ class LobbyScreen extends ConsumerStatefulWidget {
 
 class _LobbyScreenState extends ConsumerState<LobbyScreen> {
   bool _isMuted = AudioService.isMuted;
+  bool _checkedUsernamePrompt = false;
 
   @override
   void initState() {
     super.initState();
     AudioService.playBGM();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _promptUsernameIfNeeded();
+    });
   }
 
-  String _getModeExplanation(NumberSystem system, DifficultyLevel difficulty) {
-    if (system == NumberSystem.decimal) {
-      switch (difficulty) {
-        case DifficultyLevel.tutorial:
-          return '• Cocok untuk pemula! Target angka biasa (1–31).\n'
-              '• Angka bobot pintu (16, 8, 4, 2, 1) ditampilkan agar mudah dijumlahkan.\n'
-              '• Tanpa batas waktu & tanpa pengurangan waktu saat salah.';
-        case DifficultyLevel.normal:
-          return '• Target angka Desimal (1–31) dengan 5 pintu biner.\n'
+  Future<void> _promptUsernameIfNeeded() async {
+    if (_checkedUsernamePrompt || !mounted) return;
+    _checkedUsernamePrompt = true;
+
+    await Future.delayed(const Duration(milliseconds: 500));
+    if (!mounted) return;
+
+    final gameState = ref.read(gameProvider);
+    if (gameState.username.isEmpty) {
+      final user =
+          isFirebaseInitialized ? FirebaseAuth.instance.currentUser : null;
+      final suggestion = (user?.displayName != null &&
+              user!.displayName!.trim().isNotEmpty)
+          ? user.displayName!.trim()
+          : (user?.email != null && user!.email!.contains('@')
+              ? user.email!.split('@').first
+              : '');
+      _showUsernameDialog(initialValue: suggestion);
+    }
+  }
+
+  Future<void> _showUsernameDialog({String initialValue = ''}) async {
+    final controller = TextEditingController(text: initialValue);
+    final accentColor = ref.read(gameProvider).themeAccentColor;
+
+    await showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: AppColors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(color: accentColor, width: 1.5),
+          ),
+          title: Text(
+            'ATUR USERNAME PEMAIN',
+            style: TextStyle(
+              color: accentColor,
+              fontWeight: FontWeight.bold,
+              fontSize: 16,
+            ),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Username ini akan ditampilkan pada Global Leaderboard saat kamu mencetak skor.',
+                style: TextStyle(color: Colors.white70, fontSize: 12.5),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: controller,
+                maxLength: 18,
+                style: const TextStyle(color: Colors.white),
+                decoration: InputDecoration(
+                  hintText: 'Contoh: DeniBlitz',
+                  hintStyle: const TextStyle(color: Colors.white38),
+                  filled: true,
+                  fillColor: AppColors.background,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: accentColor,
+                foregroundColor: Colors.black,
+              ),
+              onPressed: () async {
+                final text = controller.text.trim();
+                if (text.isNotEmpty) {
+                  await ref.read(gameProvider.notifier).setUsername(text);
+                  if (dialogContext.mounted) {
+                    Navigator.of(dialogContext).pop();
+                  }
+                }
+              },
+              child: const Text(
+                'SIMPAN USERNAME',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  String _getRuleDescription(NumberSystem system, DifficultyLevel diff) {
+    final isHex = system == NumberSystem.hexadecimal;
+    if (diff == DifficultyLevel.tutorial) {
+      return isHex
+          ? '• Konversi 1 digit Hexadesimal (0x1–0xF) dengan 4 pintu biner.\n'
+              '• Angka bobot pintu (8-4-2-1) dan petunjuk huruf A–F ditampilkan.\n'
+              '• Tanpa batas waktu (∞) untuk latihan santai.'
+          : '• Konversi angka Desimal (1–31) dengan 5 pintu biner.\n'
+              '• Angka bobot pintu (16-8-4-2-1) ditampilkan untuk pemula.\n'
+              '• Tanpa batas waktu (∞) untuk latihan santai.';
+    } else if (diff == DifficultyLevel.normal) {
+      return isHex
+          ? '• Tantangan Hexadesimal (0x1–0xF) dengan 4 pintu biner.\n'
+              '• Angka bobot pintu disembunyikan (uji hafalan bit!).\n'
+              '• Waktu 60 detik (+5d jika benar, -5d jika salah).'
+          : '• Target angka Desimal (1–31) dengan 5 pintu biner.\n'
               '• Angka bobot pintu disembunyikan (uji hafalan posisi bit!).\n'
               '• Waktu 60 detik (+5d jika benar, -5d jika salah).';
-        case DifficultyLevel.hard:
-          return '• Tantangan Desimal cepat (1–63) dengan 6 pintu biner.\n'
-              '• Tanpa angka bantuan + muncul Power-Up spesial di pintu (Bonus Waktu, Freeze, 2x Skor, Shield 3x)!';
-      }
     } else {
-      switch (difficulty) {
-        case DifficultyLevel.tutorial:
-          return '• Belajar Hexadesimal dasar (0x1 – 0xF) dengan 4 pintu biner.\n'
-              '• Angka bobot (8, 4, 2, 1) dan arti huruf A=10 s/d F=15 ditampilkan.\n'
-              '• Tanpa batas waktu.';
-        case DifficultyLevel.normal:
-          return '• Konversi 1 digit Hexadesimal (0x1 – 0xF) ke 4 pintu biner.\n'
-              '• Angka bobot disembunyikan. Waktu 60 detik (-5d jika salah).';
-        case DifficultyLevel.hard:
-          return '• Konversi 2 digit Hexadesimal (0x01 – 0xFF) ke 8 pintu biner (4 pintu kiri = digit 1, 4 pintu kanan = digit 2).\n'
-              '• Tanpa angka bantuan + dilengkapi Power-Up spesial di pintu!';
-      }
+      return isHex
+          ? '• Tantangan 2 digit Hexadesimal (0x10–0xFF) dengan 8 pintu (2 baris × 4 bit).\n'
+              '• Tanpa angka bantuan + muncul Power-Up spesial di pintu!\n'
+              '• Waktu 60 detik (+5d jika benar, -10d jika salah).'
+          : '• Tantangan Desimal cepat (1–63) dengan 6 pintu biner.\n'
+              '• Tanpa angka bantuan + muncul Power-Up spesial di pintu (Bonus Waktu, Freeze, 2x Skor, Shield 3x)!\n'
+              '• Waktu 60 detik (+5d jika benar, -10d jika salah).';
     }
   }
 
@@ -68,17 +162,27 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
     final gameState = ref.watch(gameProvider);
     final gameNotifier = ref.read(gameProvider.notifier);
     final accentColor = gameState.themeAccentColor;
+    final user =
+        isFirebaseInitialized ? FirebaseAuth.instance.currentUser : null;
+
+    final accountLabel = (user != null && !user.isAnonymous)
+        ? (user.email ?? 'Akun Google')
+        : 'Mode Tamu (Guest)';
+    final displayUsername = gameState.username.isNotEmpty
+        ? gameState.username
+        : 'Belum diatur (Tap untuk isi)';
 
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: AppColors.surface,
+        backgroundColor: AppColors.background,
+        elevation: 0,
         title: Text(
           'BINARY BLITZ',
           style: TextStyle(
             color: accentColor,
             fontWeight: FontWeight.bold,
-            letterSpacing: 1.2,
+            letterSpacing: 1.5,
           ),
         ),
         actions: [
@@ -87,35 +191,28 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
               _isMuted ? Icons.volume_off : Icons.volume_up,
               color: accentColor,
             ),
-            tooltip: 'Suara',
             onPressed: () async {
               await AudioService.toggleMute();
               setState(() => _isMuted = AudioService.isMuted);
             },
           ),
           IconButton(
-            icon: const Icon(Icons.shopping_cart_outlined,
-                color: AppColors.accentYellow),
+            icon: const Icon(Icons.shopping_cart, color: AppColors.accentYellow),
             tooltip: 'Toko Tema',
             onPressed: () {
+              AudioService.ensureBGMStarted();
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (context) => const ShopScreen()),
+                MaterialPageRoute(builder: (_) => const ShopScreen()),
               );
             },
           ),
           IconButton(
-            icon: const Icon(Icons.logout, color: Colors.white60),
-            tooltip: 'Keluar Akun',
+            icon: const Icon(Icons.logout, color: Colors.white70),
+            tooltip: 'Ganti Akun / Keluar',
             onPressed: () async {
-              gameNotifier.stopGame();
-              if (!isFirebaseInitialized) {
-                Navigator.pushReplacement(
-                  context,
-                  MaterialPageRoute(builder: (context) => const LoginScreen()),
-                );
-                return;
-              }
+              AudioService.stopBGM();
+              gameNotifier.resetForLogout();
               await AuthService().signOut();
             },
           ),
@@ -127,43 +224,117 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // 1. Kartu Statistik Pemain (Koin & Rekor)
+              // Bar Profil & Username untuk Leaderboard
+              InkWell(
+                onTap: () {
+                  AudioService.ensureBGMStarted();
+                  _showUsernameDialog(initialValue: gameState.username);
+                },
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: Colors.white12),
+                  ),
+                  child: Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 18,
+                        backgroundColor: accentColor.withValues(alpha: 0.2),
+                        child: Icon(Icons.person, color: accentColor, size: 20),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              displayUsername,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              accountLabel,
+                              style: const TextStyle(
+                                color: Colors.white54,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: accentColor.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.edit, color: accentColor, size: 14),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Username',
+                              style: TextStyle(
+                                color: accentColor,
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // Kartu Statistik Pemain
               Container(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.symmetric(vertical: 16),
                 decoration: BoxDecoration(
                   color: AppColors.surface,
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: accentColor.withValues(alpha: 0.4)),
                 ),
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
                     _StatColumn(
                       icon: Icons.emoji_events,
-                      label: 'REKOR SKOR',
+                      iconColor: accentColor,
                       value: '${gameState.highScore}',
-                      color: accentColor,
+                      label: 'REKOR SKOR',
                     ),
                     Container(width: 1, height: 36, color: Colors.white12),
                     _StatColumn(
                       icon: Icons.monetization_on,
-                      label: 'TOTAL KOIN',
+                      iconColor: AppColors.accentYellow,
                       value: '${gameState.coins}',
-                      color: AppColors.accentYellow,
+                      label: 'TOTAL KOIN',
                     ),
                     Container(width: 1, height: 36, color: Colors.white12),
                     _StatColumn(
-                      icon: Icons.check_circle_outline,
-                      label: 'TERSELESAIKAN',
+                      icon: Icons.check_circle,
+                      iconColor: Colors.greenAccent,
                       value: '${gameState.totalSolved}',
-                      color: Colors.greenAccent,
+                      label: 'TERSELESAIKAN',
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 20),
 
-              // 2. Langkah 1: Pilih Kategori Bilangan
+              // 1. Pilih Sistem Bilangan
               const Text(
                 '1. PILIH SISTEM BILANGAN',
                 style: TextStyle(
@@ -173,22 +344,24 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                   letterSpacing: 1,
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               Row(
                 children: [
                   Expanded(
                     child: _SystemCard(
                       title: 'DESIMAL',
                       subtitle: 'Angka Biasa (0–9)',
-                      icon: Icons.pin,
+                      icon: Icons.onetwothree,
                       isSelected:
                           gameState.numberSystem == NumberSystem.decimal,
-                      activeColor: accentColor,
-                      onTap: () =>
-                          gameNotifier.setNumberSystem(NumberSystem.decimal),
+                      color: accentColor,
+                      onTap: () {
+                        AudioService.ensureBGMStarted();
+                        gameNotifier.setNumberSystem(NumberSystem.decimal);
+                      },
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: _SystemCard(
                       title: 'HEXADESIMAL',
@@ -196,16 +369,18 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                       icon: Icons.hexagon_outlined,
                       isSelected:
                           gameState.numberSystem == NumberSystem.hexadecimal,
-                      activeColor: AppColors.accentYellow,
-                      onTap: () => gameNotifier
-                          .setNumberSystem(NumberSystem.hexadecimal),
+                      color: AppColors.accentYellow,
+                      onTap: () {
+                        AudioService.ensureBGMStarted();
+                        gameNotifier.setNumberSystem(NumberSystem.hexadecimal);
+                      },
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 20),
 
-              // 3. Langkah 2: Pilih Tingkat Kesulitan
+              // 2. Pilih Tingkat Kesulitan
               const Text(
                 '2. PILIH TINGKAT KESULITAN',
                 style: TextStyle(
@@ -215,53 +390,59 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                   letterSpacing: 1,
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               Row(
                 children: [
                   Expanded(
-                    child: _DifficultyButton(
-                      label: 'TUTORIAL',
-                      badge: 'Pemula',
+                    child: _DifficultyChip(
+                      title: 'TUTORIAL',
+                      subtitle: 'Pemula',
                       isSelected:
                           gameState.difficulty == DifficultyLevel.tutorial,
-                      color: Colors.greenAccent,
-                      onTap: () =>
-                          gameNotifier.setDifficulty(DifficultyLevel.tutorial),
+                      activeColor: Colors.greenAccent,
+                      onTap: () {
+                        AudioService.ensureBGMStarted();
+                        gameNotifier.setDifficulty(DifficultyLevel.tutorial);
+                      },
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: _DifficultyButton(
-                      label: 'NORMAL',
-                      badge: '60 Detik',
+                    child: _DifficultyChip(
+                      title: 'NORMAL',
+                      subtitle: '60 Detik',
                       isSelected:
                           gameState.difficulty == DifficultyLevel.normal,
-                      color: accentColor,
-                      onTap: () =>
-                          gameNotifier.setDifficulty(DifficultyLevel.normal),
+                      activeColor: accentColor,
+                      onTap: () {
+                        AudioService.ensureBGMStarted();
+                        gameNotifier.setDifficulty(DifficultyLevel.normal);
+                      },
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: _DifficultyButton(
-                      label: 'HARD',
-                      badge: 'Power-Up',
+                    child: _DifficultyChip(
+                      title: 'HARD',
+                      subtitle: 'Power-Up',
                       isSelected: gameState.difficulty == DifficultyLevel.hard,
-                      color: Colors.redAccent,
-                      onTap: () =>
-                          gameNotifier.setDifficulty(DifficultyLevel.hard),
+                      activeColor: Colors.redAccent,
+                      onTap: () {
+                        AudioService.ensureBGMStarted();
+                        gameNotifier.setDifficulty(DifficultyLevel.hard);
+                      },
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
 
-              // Kotak Penjelasan Mode yang Dipilih
+              // Kotak Penjelasan Aturan
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: Colors.white12),
                 ),
                 child: Column(
@@ -269,10 +450,10 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                   children: [
                     Row(
                       children: [
-                        Icon(Icons.info_outline, color: accentColor, size: 18),
+                        Icon(Icons.info_outline, color: accentColor, size: 16),
                         const SizedBox(width: 6),
                         Text(
-                          'Aturan ${gameState.numberSystem == NumberSystem.decimal ? "Desimal" : "Hexadesimal"} (${gameState.difficulty.name.toUpperCase()}):',
+                          'Aturan ${gameState.numberSystem == NumberSystem.hexadecimal ? "Hexadesimal" : "Desimal"} (${gameState.difficulty.name.toUpperCase()}):',
                           style: TextStyle(
                             color: accentColor,
                             fontWeight: FontWeight.bold,
@@ -281,10 +462,12 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
                     Text(
-                      _getModeExplanation(
-                          gameState.numberSystem, gameState.difficulty),
+                      _getRuleDescription(
+                        gameState.numberSystem,
+                        gameState.difficulty,
+                      ),
                       style: const TextStyle(
                         color: Colors.white70,
                         fontSize: 12,
@@ -296,42 +479,37 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
               ),
               const SizedBox(height: 18),
 
-              // 4. Tombol Utama MULAI BERMAIN
-              SizedBox(
-                height: 56,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: accentColor,
-                    foregroundColor: Colors.black,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    elevation: 4,
+              // Tombol Mulai Bermain
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: accentColor,
+                  foregroundColor: Colors.black,
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
                   ),
-                  icon: const Icon(Icons.play_arrow_rounded, size: 30),
-                  label: const Text(
-                    'MULAI BERMAIN',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 1.2,
-                    ),
+                ),
+                onPressed: () {
+                  AudioService.ensureBGMStarted();
+                  gameNotifier.startNewGame();
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const GameScreen()),
+                  );
+                },
+                icon: const Icon(Icons.play_arrow, size: 28),
+                label: const Text(
+                  'MULAI BERMAIN',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 17,
+                    letterSpacing: 1,
                   ),
-                  onPressed: () {
-                    AudioService.playTapSFX();
-                    gameNotifier.startNewGame();
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => const GameScreen(),
-                      ),
-                    );
-                  },
                 ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 22),
 
-              // 5. Menu Fitur Tambahan & Panduan Belajar
+              // Fitur & Panduan Belajar
               const Text(
                 'FITUR & PANDUAN BELAJAR',
                 style: TextStyle(
@@ -343,79 +521,83 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
               ),
               const SizedBox(height: 10),
               GridView.count(
-                crossAxisCount: 3,
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
+                crossAxisCount: 3,
                 crossAxisSpacing: 10,
                 mainAxisSpacing: 10,
-                childAspectRatio: 1.15,
+                childAspectRatio: 1.05,
                 children: [
                   _LobbyMenuTile(
                     icon: Icons.school,
-                    label: 'Cara Main',
                     color: Colors.greenAccent,
-                    onTap: () => TutorialDialog.show(context),
+                    label: 'Cara Main',
+                    onTap: () {
+                      AudioService.ensureBGMStarted();
+                      showDialog(
+                        context: context,
+                        builder: (_) => const TutorialDialog(),
+                      );
+                    },
                   ),
                   _LobbyMenuTile(
-                    icon: Icons.menu_book_outlined,
-                    label: 'Kamus Konversi',
+                    icon: Icons.menu_book,
                     color: AppColors.secondaryNeon,
+                    label: 'Kamus Konversi',
                     onTap: () {
+                      AudioService.ensureBGMStarted();
                       showModalBottomSheet(
                         context: context,
                         isScrollControlled: true,
                         backgroundColor: Colors.transparent,
-                        builder: (context) => const QuickReferenceSheet(),
+                        builder: (_) => const QuickReferenceSheet(),
                       );
                     },
                   ),
                   _LobbyMenuTile(
                     icon: Icons.sports_esports,
+                    color: AppColors.accentYellow,
                     label: 'Mode PvP',
-                    color: Colors.orangeAccent,
                     onTap: () {
+                      AudioService.ensureBGMStarted();
                       Navigator.push(
                         context,
-                        MaterialPageRoute(
-                            builder: (context) => const PvpScreen()),
+                        MaterialPageRoute(builder: (_) => const PvpScreen()),
                       );
                     },
                   ),
                   _LobbyMenuTile(
                     icon: Icons.leaderboard,
-                    label: 'Leaderboard',
                     color: accentColor,
+                    label: 'Leaderboard',
                     onTap: () {
+                      AudioService.ensureBGMStarted();
                       Navigator.push(
                         context,
                         MaterialPageRoute(
-                            builder: (context) => const LeaderboardScreen()),
+                            builder: (_) => const LeaderboardScreen()),
                       );
                     },
                   ),
                   _LobbyMenuTile(
-                    icon: Icons.emoji_events,
-                    label: 'Badges',
-                    color: AppColors.accentYellow,
+                    icon: Icons.storefront,
+                    color: Colors.orangeAccent,
+                    label: 'Toko Tema',
                     onTap: () {
+                      AudioService.ensureBGMStarted();
                       Navigator.push(
                         context,
-                        MaterialPageRoute(
-                            builder: (context) => const AchievementsScreen()),
+                        MaterialPageRoute(builder: (_) => const ShopScreen()),
                       );
                     },
                   ),
                   _LobbyMenuTile(
-                    icon: Icons.calendar_today,
-                    label: 'Daily Bonus',
-                    color: Colors.pinkAccent,
+                    icon: Icons.manage_accounts,
+                    color: Colors.cyanAccent,
+                    label: 'Edit Nama',
                     onTap: () {
-                      showDialog(
-                        context: context,
-                        builder: (context) => DailyBlitzDialog(
-                          streakDays: gameState.streakDays,
-                        ),
-                      );
+                      AudioService.ensureBGMStarted();
+                      _showUsernameDialog(initialValue: gameState.username);
                     },
                   ),
                 ],
@@ -430,31 +612,32 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
 
 class _StatColumn extends StatelessWidget {
   final IconData icon;
-  final String label;
+  final Color iconColor;
   final String value;
-  final Color color;
+  final String label;
 
   const _StatColumn({
     required this.icon,
-    required this.label,
+    required this.iconColor,
     required this.value,
-    required this.color,
+    required this.label,
   });
 
   @override
   Widget build(BuildContext context) {
     return Column(
       children: [
-        Icon(icon, color: color, size: 22),
-        const SizedBox(height: 4),
+        Icon(icon, color: iconColor, size: 22),
+        const SizedBox(height: 6),
         Text(
           value,
           style: TextStyle(
-            color: color,
-            fontSize: 18,
+            color: iconColor,
             fontWeight: FontWeight.bold,
+            fontSize: 20,
           ),
         ),
+        const SizedBox(height: 2),
         Text(
           label,
           style: const TextStyle(color: Colors.white54, fontSize: 10),
@@ -469,7 +652,7 @@ class _SystemCard extends StatelessWidget {
   final String subtitle;
   final IconData icon;
   final bool isSelected;
-  final Color activeColor;
+  final Color color;
   final VoidCallback onTap;
 
   const _SystemCard({
@@ -477,7 +660,7 @@ class _SystemCard extends StatelessWidget {
     required this.subtitle,
     required this.icon,
     required this.isSelected,
-    required this.activeColor,
+    required this.color,
     required this.onTap,
   });
 
@@ -490,29 +673,28 @@ class _SystemCard extends StatelessWidget {
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: isSelected
-              ? activeColor.withValues(alpha: 0.16)
+              ? color.withValues(alpha: 0.15)
               : AppColors.surface,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color: isSelected ? activeColor : Colors.white12,
+            color: isSelected ? color : Colors.white12,
             width: isSelected ? 2 : 1,
           ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon,
-                color: isSelected ? activeColor : Colors.white54, size: 26),
-            const SizedBox(height: 8),
+            Icon(icon, color: isSelected ? color : Colors.white54, size: 28),
+            const SizedBox(height: 10),
             Text(
               title,
               style: TextStyle(
-                color: isSelected ? activeColor : Colors.white,
+                color: isSelected ? color : Colors.white,
                 fontWeight: FontWeight.bold,
                 fontSize: 14,
               ),
             ),
-            const SizedBox(height: 2),
+            const SizedBox(height: 4),
             Text(
               subtitle,
               style: const TextStyle(color: Colors.white54, fontSize: 11),
@@ -524,18 +706,18 @@ class _SystemCard extends StatelessWidget {
   }
 }
 
-class _DifficultyButton extends StatelessWidget {
-  final String label;
-  final String badge;
+class _DifficultyChip extends StatelessWidget {
+  final String title;
+  final String subtitle;
   final bool isSelected;
-  final Color color;
+  final Color activeColor;
   final VoidCallback onTap;
 
-  const _DifficultyButton({
-    required this.label,
-    required this.badge,
+  const _DifficultyChip({
+    required this.title,
+    required this.subtitle,
     required this.isSelected,
-    required this.color,
+    required this.activeColor,
     required this.onTap,
   });
 
@@ -545,29 +727,30 @@ class _DifficultyButton extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
         decoration: BoxDecoration(
-          color: isSelected ? color : AppColors.surface,
+          color: isSelected ? activeColor : AppColors.surface,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: isSelected ? color : Colors.white24),
+          border: Border.all(
+            color: isSelected ? activeColor : Colors.white12,
+          ),
         ),
         child: Column(
           children: [
             Text(
-              label,
+              title,
               style: TextStyle(
                 color: isSelected ? Colors.black : Colors.white,
                 fontWeight: FontWeight.bold,
-                fontSize: 12.5,
+                fontSize: 12,
               ),
             ),
             const SizedBox(height: 2),
             Text(
-              badge,
+              subtitle,
               style: TextStyle(
                 color: isSelected ? Colors.black87 : Colors.white54,
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
+                fontSize: 10.5,
               ),
             ),
           ],
@@ -579,14 +762,14 @@ class _DifficultyButton extends StatelessWidget {
 
 class _LobbyMenuTile extends StatelessWidget {
   final IconData icon;
-  final String label;
   final Color color;
+  final String label;
   final VoidCallback onTap;
 
   const _LobbyMenuTile({
     required this.icon,
-    required this.label,
     required this.color,
+    required this.label,
     required this.onTap,
   });
 
