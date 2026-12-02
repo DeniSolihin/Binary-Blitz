@@ -80,16 +80,22 @@ class GameNotifier extends StateNotifier<GameState> {
 
   void pauseTimer() {
     _isPaused = true;
+    AudioService.stopWarning();
   }
 
   void resumeTimer() {
     _isPaused = false;
+    AudioService.updateCountdownWarning(
+      state.remainingSeconds,
+      isActive: !state.isTutorial && !state.isFrozen && !state.isGameOver,
+    );
   }
 
   void stopGame() {
     _timer?.cancel();
     _freezeTimer?.cancel();
     _isPaused = false;
+    AudioService.stopWarning();
   }
 
   void startNewGame() {
@@ -97,10 +103,12 @@ class GameNotifier extends StateNotifier<GameState> {
     _freezeTimer?.cancel();
     _isPaused = false;
     _hasPlayedRecordThisMatch = false;
+    AudioService.stopWarning();
+    AudioService.ensureBGMStarted();
 
     final bitLen = _getBitLength(state.numberSystem, state.difficulty);
     final initialBits = List<int>.filled(bitLen, 0);
-    final target = _generateTarget(bitLen);
+    final target = _generateTarget(state.numberSystem, bitLen);
     final powers = state.difficulty == DifficultyLevel.hard
         ? _generateDoorPowers(bitLen, target)
         : List<PowerType>.filled(bitLen, PowerType.none);
@@ -133,7 +141,6 @@ class GameNotifier extends StateNotifier<GameState> {
       PowerType.ultimate,
     ];
 
-    // Cari bit bernilai 1 pada jawaban target agar Power-Up benar-benar bisa didapat pemain
     final List<int> activeTargetIndices = [];
     for (int i = 0; i < bitLen; i++) {
       final bitMask = 1 << (bitLen - 1 - i);
@@ -148,7 +155,6 @@ class GameNotifier extends StateNotifier<GameState> {
           availablePowers[_random.nextInt(availablePowers.length)];
     }
 
-    // Tambahkan 1 power-up tambahan pada posisi acak lainnya
     final List<int> remainingIndices = List.generate(bitLen, (i) => i)
       ..removeWhere((i) => powers[i] != PowerType.none)
       ..shuffle(_random);
@@ -206,6 +212,7 @@ class GameNotifier extends StateNotifier<GameState> {
         : (state.difficulty == DifficultyLevel.hard ? 4 : 2);
     String? powerMessage;
     int currentShields = state.shieldCount;
+    bool triggeredPower = false;
 
     if (state.difficulty == DifficultyLevel.hard) {
       for (int i = 0; i < state.doorBits.length; i++) {
@@ -215,23 +222,28 @@ class GameNotifier extends StateNotifier<GameState> {
             case PowerType.superTime:
               bonusTime += 10;
               powerMessage = '⚡ SUPER TIME! (+10 Detik)';
+              triggeredPower = true;
               break;
             case PowerType.freezeTime:
               _activateFreezeTime();
               powerMessage = '❄️ FREEZE TIME! (Waktu Berhenti 10 Detik)';
+              triggeredPower = true;
               break;
             case PowerType.doubleScore:
               earnedScore *= 2;
               powerMessage = '✨ DOUBLE SCORE! (+$earnedScore Poin)';
+              triggeredPower = true;
               break;
             case PowerType.shield:
               currentShields = 3;
               powerMessage = '🛡️ SHIELD AKTIF! (Kebal 3x Kesalahan)';
+              triggeredPower = true;
               break;
             case PowerType.ultimate:
               bonusTime += 10;
               earnedScore *= 2;
               powerMessage = '👑 ULTIMATE! (+10 Detik & 2x Skor)';
+              triggeredPower = true;
               break;
             case PowerType.none:
               break;
@@ -243,22 +255,26 @@ class GameNotifier extends StateNotifier<GameState> {
     }
 
     final newScore = state.score + earnedScore;
-    final bool isNewRecord =
-        newScore > state.highScore && state.highScore > 0 && !_hasPlayedRecordThisMatch;
+    final bool isNewRecord = newScore > state.highScore &&
+        state.highScore > 0 &&
+        !_hasPlayedRecordThisMatch;
     final newHighScore = max(state.highScore, newScore);
     final newTotalSolved = state.totalSolved + 1;
     final newCoins = state.coins + earnedCoins;
     final bitLen = state.bitLength;
-    final newTarget = _generateTarget(bitLen);
+    final newTarget = _generateTarget(state.numberSystem, bitLen);
     final newPowers = state.difficulty == DifficultyLevel.hard
         ? _generateDoorPowers(bitLen, newTarget)
         : List<PowerType>.filled(bitLen, PowerType.none);
+    final updatedTime =
+        state.isTutorial ? 0 : state.remainingSeconds + bonusTime;
 
-    // Putar satu suara saja agar tidak tumpang tindih
     if (isNewRecord) {
       _hasPlayedRecordThisMatch = true;
-      AudioService.playNewRecordSFX();
       powerMessage = '🏆 REKOR BARU! $newScore Poin';
+      AudioService.playCorrectWithBonusSFX();
+    } else if (triggeredPower) {
+      AudioService.playCorrectWithBonusSFX();
     } else {
       AudioService.playCorrectSFX();
     }
@@ -271,10 +287,14 @@ class GameNotifier extends StateNotifier<GameState> {
       targetValue: newTarget,
       doorBits: List.filled(bitLen, 0),
       doorPowers: newPowers,
-      remainingSeconds:
-          state.isTutorial ? 0 : state.remainingSeconds + bonusTime,
+      remainingSeconds: updatedTime,
       shieldCount: currentShields,
       activePowerMessage: powerMessage,
+    );
+
+    AudioService.updateCountdownWarning(
+      updatedTime,
+      isActive: !state.isTutorial && !state.isFrozen && !_isPaused,
     );
 
     _saveProgress();
@@ -282,10 +302,15 @@ class GameNotifier extends StateNotifier<GameState> {
 
   void _activateFreezeTime() {
     _freezeTimer?.cancel();
+    AudioService.stopWarning();
     state = state.copyWith(isFrozen: true);
     _freezeTimer = Timer(const Duration(seconds: 10), () {
       if (mounted) {
         state = state.copyWith(isFrozen: false);
+        AudioService.updateCountdownWarning(
+          state.remainingSeconds,
+          isActive: !state.isTutorial && !_isPaused && !state.isGameOver,
+        );
       }
     });
   }
@@ -330,6 +355,11 @@ class GameNotifier extends StateNotifier<GameState> {
       _timer?.cancel();
       AudioService.playGameOverSFX();
       _submitScoreToFirebase();
+    } else {
+      AudioService.updateCountdownWarning(
+        updatedTime,
+        isActive: !state.isTutorial && !state.isFrozen && !_isPaused,
+      );
     }
   }
 
@@ -377,15 +407,17 @@ class GameNotifier extends StateNotifier<GameState> {
 
   int _getBitLength(NumberSystem system, DifficultyLevel difficulty) {
     if (system == NumberSystem.decimal) {
-      // Desimal: Tutorial & Normal = 5-bit (1..31), Hard = 6-bit (1..63)
       return difficulty == DifficultyLevel.hard ? 6 : 5;
     } else {
-      // Hexadesimal: Tutorial & Normal = 4-bit (0x1..0xF), Hard = 8-bit / 2 digit Hex (0x01..0xFF)
       return difficulty == DifficultyLevel.hard ? 8 : 4;
     }
   }
 
-  int _generateTarget(int bitLen) {
+  int _generateTarget(NumberSystem system, int bitLen) {
+    if (system == NumberSystem.hexadecimal && bitLen == 8) {
+      // Pastikan 2 digit Hex selalu aktif (0x10 - 0xFF)
+      return _random.nextInt(240) + 16;
+    }
     final int maxVal = (1 << bitLen) - 1;
     return _random.nextInt(maxVal) + 1;
   }
@@ -395,10 +427,9 @@ class GameNotifier extends StateNotifier<GameState> {
       if (state.isFrozen || state.isTutorial || _isPaused) return;
 
       if (state.remainingSeconds > 1) {
-        if (state.remainingSeconds == 11) {
-          AudioService.playWarningSFX();
-        }
-        state = state.copyWith(remainingSeconds: state.remainingSeconds - 1);
+        final nextSec = state.remainingSeconds - 1;
+        state = state.copyWith(remainingSeconds: nextSec);
+        AudioService.updateCountdownWarning(nextSec, isActive: true);
       } else {
         _timer?.cancel();
         AudioService.playGameOverSFX();
@@ -412,6 +443,7 @@ class GameNotifier extends StateNotifier<GameState> {
   void dispose() {
     _timer?.cancel();
     _freezeTimer?.cancel();
+    AudioService.stopWarning();
     super.dispose();
   }
 }

@@ -51,11 +51,11 @@ class _GameScreenState extends ConsumerState<GameScreen> {
 
     if (state.numberSystem == NumberSystem.hexadecimal) {
       final hexStr = state.targetValue.toRadixString(16).toUpperCase();
-      return 'Arti 0x$hexStr = ${state.targetValue}  |  Pilihanmu: $currentSum ($statusText)\n'
+      return '1 Digit Hex = 4 Pintu Biner  |  0x$hexStr = ${state.targetValue} ($statusText)\n'
           'Kunci Huruf Hex: A=10, B=11, C=12, D=13, E=14, F=15';
     }
     return 'Target: ${state.targetValue}  |  Jumlah Pilihanmu: $currentSum ($statusText)\n'
-        'Nyalakan pintu (1) yang angkanya jika dijumlahkan = ${state.targetValue}';
+        'Tekan pintu menjadi 1 agar jumlah angkanya = ${state.targetValue}';
   }
 
   IconData? _getPowerIcon(PowerType power) {
@@ -92,6 +92,97 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     }
   }
 
+  Widget _buildDoorButton({
+    required int index,
+    required GameState gameState,
+    required GameNotifier gameNotifier,
+    required Color accentColor,
+    required double height,
+  }) {
+    final bitVal = gameState.doorBits[index];
+    final power = gameState.doorBits.length - 1 - index;
+    final decimalVal = 1 << power;
+    final powerType = gameState.doorPowers[index];
+    final powerIcon = _getPowerIcon(powerType);
+    final powerColor = _getPowerColor(powerType);
+
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (gameState.isTutorial) ...[
+              Text(
+                '$decimalVal',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 6),
+            ],
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () => gameNotifier.toggleBit(index),
+                borderRadius: BorderRadius.circular(14),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 140),
+                  width: double.infinity,
+                  height: height,
+                  decoration: BoxDecoration(
+                    color: bitVal == 1 ? accentColor : AppColors.surface,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: bitVal == 1
+                          ? accentColor
+                          : (powerIcon != null ? powerColor : Colors.white24),
+                      width: powerIcon != null ? 2.4 : 1.6,
+                    ),
+                    boxShadow: bitVal == 1
+                        ? [
+                            BoxShadow(
+                              color: accentColor.withValues(alpha: 0.35),
+                              blurRadius: 10,
+                            )
+                          ]
+                        : null,
+                  ),
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Text(
+                        '$bitVal',
+                        style: TextStyle(
+                          color: bitVal == 1 ? Colors.black : Colors.white,
+                          fontSize: 28,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      if (powerIcon != null)
+                        Positioned(
+                          top: 6,
+                          right: 6,
+                          child: Icon(
+                            powerIcon,
+                            size: 16,
+                            color: bitVal == 1 ? Colors.black87 : powerColor,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final gameState = ref.watch(gameProvider);
@@ -99,6 +190,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     final accentColor = gameState.themeAccentColor;
     final currentSum = gameNotifier.getCurrentBitSum();
     final isHex = gameState.numberSystem == NumberSystem.hexadecimal;
+    final targetStr = _getFormattedTarget(gameState);
 
     ref.listen(gameProvider, (previous, next) {
       if (previous != null && next.score > previous.score) {
@@ -138,7 +230,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
             },
           ),
           title: Text(
-            '${isHex ? "HEXADESIMAL" : "DESIMAL"} • ${gameState.difficulty.name.toUpperCase()}',
+            '${isHex ? "HEX" : "DESIMAL"} • ${gameState.difficulty.name.toUpperCase()}',
             style: TextStyle(
               color: isHex ? AppColors.accentYellow : accentColor,
               fontWeight: FontWeight.bold,
@@ -193,7 +285,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
                 : Colors.transparent,
             child: Padding(
               padding:
-                  const EdgeInsets.symmetric(horizontal: 14.0, vertical: 12),
+                  const EdgeInsets.symmetric(horizontal: 14.0, vertical: 10),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -229,15 +321,15 @@ class _GameScreenState extends ConsumerState<GameScreen> {
                     ],
                   ),
 
-                  // 2. Indikator Status (Tutorial Helper / Power-Up / Shield / Freeze)
+                  // 2. Indikator Status
                   Column(
                     children: [
                       if (gameState.isTutorial)
                         Container(
                           width: double.infinity,
-                          margin: const EdgeInsets.only(bottom: 8),
+                          margin: const EdgeInsets.only(bottom: 6),
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 10),
+                              horizontal: 12, vertical: 9),
                           decoration: BoxDecoration(
                             color: Colors.greenAccent.withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(12),
@@ -259,7 +351,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
                       if (gameState.isHard)
                         Container(
                           width: double.infinity,
-                          margin: const EdgeInsets.only(bottom: 8),
+                          margin: const EdgeInsets.only(bottom: 6),
                           padding: const EdgeInsets.symmetric(
                               horizontal: 10, vertical: 6),
                           decoration: BoxDecoration(
@@ -282,7 +374,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
                           duration: const Duration(milliseconds: 200),
                           margin: const EdgeInsets.only(bottom: 6),
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 7),
+                              horizontal: 14, vertical: 6),
                           decoration: BoxDecoration(
                             color: accentColor.withValues(alpha: 0.2),
                             borderRadius: BorderRadius.circular(10),
@@ -363,7 +455,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
                     children: [
                       Text(
                         isHex
-                            ? 'UBAH KE BINER (HEXADESIMAL):'
+                            ? 'UBAH KE BINER (${gameState.bitLength == 8 ? "2 DIGIT HEX" : "1 DIGIT HEX"}):'
                             : 'UBAH KE BINER (DESIMAL):',
                         style: const TextStyle(
                           color: Colors.white60,
@@ -376,7 +468,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
                         duration: const Duration(milliseconds: 200),
                         padding: const EdgeInsets.symmetric(
                           horizontal: 36,
-                          vertical: 16,
+                          vertical: 14,
                         ),
                         decoration: BoxDecoration(
                           color: AppColors.surface,
@@ -403,14 +495,14 @@ class _GameScreenState extends ConsumerState<GameScreen> {
                           ],
                         ),
                         child: Text(
-                          _getFormattedTarget(gameState),
+                          targetStr,
                           style: TextStyle(
                             color: _isFlashing
                                 ? accentColor
                                 : isHex
                                     ? AppColors.accentYellow
                                     : Colors.white,
-                            fontSize: 48,
+                            fontSize: 44,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -418,139 +510,70 @@ class _GameScreenState extends ConsumerState<GameScreen> {
                     ],
                   ),
 
-                  // 4. Deretan Tombol Input Biner (Pas 100% di Lebar Layar HP)
-                  Column(
-                    children: [
-                      if (isHex && gameState.doorBits.length == 8)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 6),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  'DIGIT KIRI (${_getFormattedTarget(gameState)[2]})',
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    color: AppColors.accentYellow,
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'DIGIT KANAN (${_getFormattedTarget(gameState)[3]})',
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    color: AppColors.accentYellow,
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                            ],
+                  // 4. Tombol Input Biner Lebar & Besar (2x4 untuk Hex Hard 8-bit, 1 baris lebar penuh untuk lainnya)
+                  if (isHex && gameState.doorBits.length == 8)
+                    Column(
+                      children: [
+                        Text(
+                          'DIGIT KIRI (${targetStr[2]}) — 4 BIT ATAS',
+                          style: const TextStyle(
+                            color: AppColors.accentYellow,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 0.8,
                           ),
                         ),
-                      Row(
-                        children: List.generate(
-                          gameState.doorBits.length,
-                          (index) {
-                            final bitVal = gameState.doorBits[index];
-                            final power = gameState.doorBits.length - 1 - index;
-                            final decimalVal = 1 << power;
-                            final powerType = gameState.doorPowers[index];
-                            final powerIcon = _getPowerIcon(powerType);
-                            final powerColor = _getPowerColor(powerType);
-                            final isMiddleGap =
-                                isHex && gameState.doorBits.length == 8 && index == 3;
-
-                            return Expanded(
-                              child: Padding(
-                                padding: EdgeInsets.only(
-                                  left: 2.5,
-                                  right: isMiddleGap ? 8.0 : 2.5,
-                                ),
-                                child: Column(
-                                  children: [
-                                    // Angka bobot HANYA ditampilkan saat mode TUTORIAL
-                                    if (gameState.isTutorial) ...[
-                                      Text(
-                                        '$decimalVal',
-                                        style: const TextStyle(
-                                          color: Colors.white70,
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 6),
-                                    ],
-                                    InkWell(
-                                      onTap: () => gameNotifier.toggleBit(index),
-                                      borderRadius: BorderRadius.circular(10),
-                                      child: AnimatedContainer(
-                                        duration:
-                                            const Duration(milliseconds: 140),
-                                        height: gameState.doorBits.length == 8
-                                            ? 68
-                                            : 78,
-                                        decoration: BoxDecoration(
-                                          color: bitVal == 1
-                                              ? accentColor
-                                              : AppColors.surface,
-                                          borderRadius:
-                                              BorderRadius.circular(10),
-                                          border: Border.all(
-                                            color: bitVal == 1
-                                                ? accentColor
-                                                : (powerIcon != null
-                                                    ? powerColor
-                                                    : Colors.white24),
-                                            width: powerIcon != null ? 2.2 : 1.5,
-                                          ),
-                                        ),
-                                        child: Stack(
-                                          alignment: Alignment.center,
-                                          children: [
-                                            Text(
-                                              '$bitVal',
-                                              style: TextStyle(
-                                                color: bitVal == 1
-                                                    ? Colors.black
-                                                    : Colors.white,
-                                                fontSize:
-                                                    gameState.doorBits.length ==
-                                                            8
-                                                        ? 20
-                                                        : 26,
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                            if (powerIcon != null)
-                                              Positioned(
-                                                top: 4,
-                                                right: 4,
-                                                child: Icon(
-                                                  powerIcon,
-                                                  size: 13,
-                                                  color: bitVal == 1
-                                                      ? Colors.black87
-                                                      : powerColor,
-                                                ),
-                                              ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
+                        const SizedBox(height: 6),
+                        Row(
+                          children: List.generate(
+                            4,
+                            (index) => _buildDoorButton(
+                              index: index,
+                              gameState: gameState,
+                              gameNotifier: gameNotifier,
+                              accentColor: accentColor,
+                              height: 68,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'DIGIT KANAN (${targetStr[3]}) — 4 BIT BAWAH',
+                          style: const TextStyle(
+                            color: AppColors.accentYellow,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 0.8,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: List.generate(
+                            4,
+                            (i) => _buildDoorButton(
+                              index: i + 4,
+                              gameState: gameState,
+                              gameNotifier: gameNotifier,
+                              accentColor: accentColor,
+                              height: 68,
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  else
+                    Row(
+                      children: List.generate(
+                        gameState.doorBits.length,
+                        (index) => _buildDoorButton(
+                          index: index,
+                          gameState: gameState,
+                          gameNotifier: gameNotifier,
+                          accentColor: accentColor,
+                          height: 86,
                         ),
                       ),
-                    ],
-                  ),
+                    ),
                 ],
               ),
             ),

@@ -3,6 +3,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app/constants/app_colors.dart';
+import 'core/services/audio_service.dart';
 import 'core/services/auth_service.dart';
 import 'features/auth/presentation/login_screen.dart';
 import 'features/lobby/presentation/lobby_screen.dart';
@@ -21,8 +22,36 @@ void main() async {
   runApp(const ProviderScope(child: BinaryBlitzApp()));
 }
 
-class BinaryBlitzApp extends StatelessWidget {
+class BinaryBlitzApp extends StatefulWidget {
   const BinaryBlitzApp({super.key});
+
+  @override
+  State<BinaryBlitzApp> createState() => _BinaryBlitzAppState();
+}
+
+class _BinaryBlitzAppState extends State<BinaryBlitzApp>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      AudioService.pauseBGM();
+    } else if (state == AppLifecycleState.resumed) {
+      AudioService.resumeBGM();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
