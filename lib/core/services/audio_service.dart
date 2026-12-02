@@ -16,34 +16,20 @@ class AudioService {
   static Future<void> _configurePlayers() async {
     if (_isConfigured) return;
     try {
-      await _bgmPlayer.setAudioContext(
+      await AudioPlayer.global.setAudioContext(
         AudioContext(
           android: const AudioContextAndroid(
             isSpeakerphoneOn: false,
             stayAwake: false,
             contentType: AndroidContentType.music,
             usageType: AndroidUsageType.game,
-            audioFocus: AndroidAudioFocus.gain,
+            audioFocus: AndroidAudioFocus.none,
           ),
         ),
       );
-
-      final sfxContext = AudioContext(
-        android: const AudioContextAndroid(
-          isSpeakerphoneOn: false,
-          stayAwake: false,
-          contentType: AndroidContentType.sonification,
-          usageType: AndroidUsageType.game,
-          audioFocus: AndroidAudioFocus.none,
-        ),
-      );
-
-      await _sfxPlayer.setAudioContext(sfxContext);
-      await _victoryPlayer.setAudioContext(sfxContext);
-      await _warningPlayer.setAudioContext(sfxContext);
       _isConfigured = true;
     } catch (e) {
-      debugPrint('Audio context config error: $e');
+      debugPrint('Audio global context error: $e');
     }
   }
 

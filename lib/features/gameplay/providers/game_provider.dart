@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/services/audio_service.dart';
@@ -11,6 +13,7 @@ import '../domain/game_state.dart';
 class GameNotifier extends StateNotifier<GameState> {
   Timer? _timer;
   Timer? _freezeTimer;
+  StreamSubscription<User?>? _authSub;
   final Random _random = Random();
   final LeaderboardService _leaderboardService = LeaderboardService();
   bool _isPaused = false;
@@ -37,17 +40,32 @@ class GameNotifier extends StateNotifier<GameState> {
           ),
         ) {
     _loadSavedProgress();
+    if (isFirebaseInitialized) {
+      _authSub = FirebaseAuth.instance.authStateChanges().listen((_) {
+        _loadSavedProgress();
+      });
+    }
+  }
+
+  String _getCurrentUserKey() {
+    if (!isFirebaseInitialized) return 'guest_local';
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    return (uid != null && uid.isNotEmpty) ? uid : 'guest_local';
   }
 
   Future<void> _loadSavedProgress() async {
     final prefs = await SharedPreferences.getInstance();
-    final savedCoins = prefs.getInt('bb_coins') ?? 0;
-    final savedHighScore = prefs.getInt('bb_high_score') ?? 0;
-    final savedTotalSolved = prefs.getInt('bb_total_solved') ?? 0;
-    final savedTheme = prefs.getString('bb_active_theme') ?? 'default';
-    final savedUnlocked =
-        prefs.getStringList('bb_unlocked_themes') ?? ['default'];
+    final uidKey = _getCurrentUserKey();
 
+    int savedCoins = prefs.getInt('bb_${uidKey}_coins') ?? 0;
+    int savedHighScore = prefs.getInt('bb_${uidKey}_high_score') ?? 0;
+    int savedTotalSolved = prefs.getInt('bb_${uidKey}_total_solved') ?? 0;
+    String savedTheme =
+        prefs.getString('bb_${uidKey}_active_theme') ?? 'default';
+    List<String> savedUnlocked =
+        prefs.getStringList('bb_${uidKey}_unlocked_themes') ?? ['default'];
+
+    if (!mounted) return;
     state = state.copyWith(
       coins: savedCoins,
       highScore: savedHighScore,
@@ -55,15 +73,74 @@ class GameNotifier extends StateNotifier<GameState> {
       activeTheme: savedTheme,
       unlockedThemes: savedUnlocked.isEmpty ? ['default'] : savedUnlocked,
     );
+
+    // Sinkronkan dengan Firestore untuk akun Google jika tersedia
+    if (isFirebaseInitialized &&
+        FirebaseAuth.instance.currentUser != null &&
+        !(FirebaseAuth.instance.currentUser!.isAnonymous)) {
+      try {
+        final doc = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(uidKey)
+            .get();
+        if (doc.exists && doc.data() != null && mounted) {
+          final data = doc.data()!;
+          final remoteCoins = (data['coins'] as num?)?.toInt() ?? 0;
+          final remoteHigh = (data['highScore'] as num?)?.toInt() ?? 0;
+          final remoteSolved = (data['totalSolved'] as num?)?.toInt() ?? 0;
+          final remoteThemes = List<String>.from(
+              data['unlockedThemes'] ?? const ['default']);
+
+          final mergedUnlocked = <String>{
+            ...savedUnlocked,
+            ...remoteThemes,
+            'default',
+          }.toList();
+
+          state = state.copyWith(
+            coins: max(savedCoins, remoteCoins),
+            highScore: max(savedHighScore, remoteHigh),
+            totalSolved: max(savedTotalSolved, remoteSolved),
+            unlockedThemes: mergedUnlocked,
+          );
+          await _saveLocalOnly();
+        }
+      } catch (e) {
+        debugPrint('User profile sync skipped: $e');
+      }
+    }
+  }
+
+  Future<void> _saveLocalOnly() async {
+    final prefs = await SharedPreferences.getInstance();
+    final uidKey = _getCurrentUserKey();
+    await prefs.setInt('bb_${uidKey}_coins', state.coins);
+    await prefs.setInt('bb_${uidKey}_high_score', state.highScore);
+    await prefs.setInt('bb_${uidKey}_total_solved', state.totalSolved);
+    await prefs.setString('bb_${uidKey}_active_theme', state.activeTheme);
+    await prefs.setStringList(
+        'bb_${uidKey}_unlocked_themes', state.unlockedThemes);
   }
 
   Future<void> _saveProgress() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt('bb_coins', state.coins);
-    await prefs.setInt('bb_high_score', state.highScore);
-    await prefs.setInt('bb_total_solved', state.totalSolved);
-    await prefs.setString('bb_active_theme', state.activeTheme);
-    await prefs.setStringList('bb_unlocked_themes', state.unlockedThemes);
+    await _saveLocalOnly();
+    if (isFirebaseInitialized &&
+        FirebaseAuth.instance.currentUser != null &&
+        !(FirebaseAuth.instance.currentUser!.isAnonymous)) {
+      final uidKey = _getCurrentUserKey();
+      try {
+        await FirebaseFirestore.instance.collection('users').doc(uidKey).set({
+          'coins': state.coins,
+          'highScore': state.highScore,
+          'totalSolved': state.totalSolved,
+          'activeTheme': state.activeTheme,
+          'unlockedThemes': state.unlockedThemes,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      } catch (e) {
+        debugPrint('Firestore user save error: $e');
+      }
+    }
   }
 
   void setNumberSystem(NumberSystem system) {
@@ -363,15 +440,18 @@ class GameNotifier extends StateNotifier<GameState> {
     }
   }
 
-  void _submitScoreToFirebase() {
-    if (state.score <= 0 || !isFirebaseInitialized) return;
-    final user = FirebaseAuth.instance.currentUser;
+  Future<void> _submitScoreToFirebase() async {
+    if (state.score <= 0) return;
+    final user =
+        isFirebaseInitialized ? FirebaseAuth.instance.currentUser : null;
     final uid = user?.uid ?? 'guest_local';
     final name = (user?.displayName != null && user!.displayName!.isNotEmpty)
         ? user.displayName!
-        : 'Guest_${uid.substring(0, min(5, uid.length))}';
+        : (user?.email != null && user!.email!.isNotEmpty
+            ? user.email!.split('@').first
+            : 'Guest_${uid.substring(0, min(5, uid.length))}');
 
-    _leaderboardService.submitScore(
+    await _leaderboardService.submitScore(
       userId: uid,
       username: name,
       score: state.score,
@@ -415,7 +495,6 @@ class GameNotifier extends StateNotifier<GameState> {
 
   int _generateTarget(NumberSystem system, int bitLen) {
     if (system == NumberSystem.hexadecimal && bitLen == 8) {
-      // Pastikan 2 digit Hex selalu aktif (0x10 - 0xFF)
       return _random.nextInt(240) + 16;
     }
     final int maxVal = (1 << bitLen) - 1;
@@ -443,6 +522,7 @@ class GameNotifier extends StateNotifier<GameState> {
   void dispose() {
     _timer?.cancel();
     _freezeTimer?.cancel();
+    _authSub?.cancel();
     AudioService.stopWarning();
     super.dispose();
   }

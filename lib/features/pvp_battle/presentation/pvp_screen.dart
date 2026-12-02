@@ -161,83 +161,83 @@ class _PvpScreenState extends State<PvpScreen> {
     required Function(int) onTap,
     bool isRotated = false,
   }) {
-    final content = Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          border: Border.all(color: accentColor.withValues(alpha: 0.4)),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  playerName,
-                  style: TextStyle(
-                    color: accentColor,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 15,
-                  ),
+    final zoneBox = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        border: Border.all(color: accentColor.withValues(alpha: 0.4)),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                playerName,
+                style: TextStyle(
+                  color: accentColor,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 15,
                 ),
-                Text(
-                  'SKOR: $score',
-                  style: TextStyle(
-                    color: accentColor,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 17,
-                  ),
+              ),
+              Text(
+                'SKOR: $score',
+                style: TextStyle(
+                  color: accentColor,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 17,
                 ),
-              ],
-            ),
-            _buildTargetBadge(color: accentColor),
-            Row(
-              children: List.generate(5, (index) {
-                final val = bits[index];
-                return Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 3.5),
-                    child: Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        onTap: () => onTap(index),
-                        borderRadius: BorderRadius.circular(12),
-                        child: Container(
-                          width: double.infinity,
-                          height: 68,
-                          decoration: BoxDecoration(
-                            color: val == 1 ? accentColor : AppColors.background,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: val == 1 ? accentColor : Colors.white24,
-                              width: 1.8,
-                            ),
+              ),
+            ],
+          ),
+          _buildTargetBadge(color: accentColor),
+          Row(
+            children: List.generate(5, (index) {
+              final val = bits[index];
+              return Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 3.5),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: () => onTap(index),
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        width: double.infinity,
+                        height: 68,
+                        decoration: BoxDecoration(
+                          color: val == 1 ? accentColor : AppColors.background,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: val == 1 ? accentColor : Colors.white24,
+                            width: 1.8,
                           ),
-                          child: Center(
-                            child: Text(
-                              '$val',
-                              style: TextStyle(
-                                color: val == 1 ? Colors.black : Colors.white,
-                                fontSize: 25,
-                                fontWeight: FontWeight.bold,
-                              ),
+                        ),
+                        child: Center(
+                          child: Text(
+                            '$val',
+                            style: TextStyle(
+                              color: val == 1 ? Colors.black : Colors.white,
+                              fontSize: 25,
+                              fontWeight: FontWeight.bold,
                             ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                );
-              }),
-            ),
-          ],
-        ),
+                ),
+              );
+            }),
+          ),
+        ],
       ),
     );
 
-    return isRotated ? RotatedBox(quarterTurns: 2, child: content) : content;
+    return Expanded(
+      child: isRotated ? RotatedBox(quarterTurns: 2, child: zoneBox) : zoneBox,
+    );
   }
 
   @override
@@ -369,7 +369,7 @@ class _PvpScreenState extends State<PvpScreen> {
                                 AudioService.stopWarning();
                                 Navigator.pop(context);
                               },
-                              child: const Text('KEMBALI'),
+                              child: const Text('KE LOBBY'),
                             ),
                             ElevatedButton(
                               style: ElevatedButton.styleFrom(

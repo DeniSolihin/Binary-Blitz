@@ -202,10 +202,16 @@ class _GameScreenState extends ConsumerState<GameScreen> {
         showDialog(
           context: context,
           barrierDismissible: false,
-          builder: (context) => PostMatchDialog(
+          builder: (dialogContext) => PostMatchDialog(
             finalScore: next.score,
             targetValue: next.targetValue,
             onRestart: () => gameNotifier.startNewGame(),
+            onBackToLobby: () {
+              gameNotifier.stopGame();
+              if (mounted) {
+                Navigator.of(context).pop();
+              }
+            },
           ),
         );
       }
@@ -289,7 +295,6 @@ class _GameScreenState extends ConsumerState<GameScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  // 1. Kartu Skor, Total Koin, Waktu
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -320,8 +325,6 @@ class _GameScreenState extends ConsumerState<GameScreen> {
                       ),
                     ],
                   ),
-
-                  // 2. Indikator Status
                   Column(
                     children: [
                       if (gameState.isTutorial)
@@ -449,8 +452,6 @@ class _GameScreenState extends ConsumerState<GameScreen> {
                       ),
                     ],
                   ),
-
-                  // 3. Kotak Soal Target
                   Column(
                     children: [
                       Text(
@@ -509,8 +510,6 @@ class _GameScreenState extends ConsumerState<GameScreen> {
                       ),
                     ],
                   ),
-
-                  // 4. Tombol Input Biner Lebar & Besar (2x4 untuk Hex Hard 8-bit, 1 baris lebar penuh untuk lainnya)
                   if (isHex && gameState.doorBits.length == 8)
                     Column(
                       children: [

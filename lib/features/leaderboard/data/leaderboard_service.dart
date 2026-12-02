@@ -1,60 +1,148 @@
+import 'dart:convert';
+import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../../main.dart';
+
+class LeaderboardEntry {
+  final String userId;
+  final String username;
+  final int score;
+
+  LeaderboardEntry({
+    required this.userId,
+    required this.username,
+    required this.score,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'userId': userId,
+        'username': username,
+        'score': score,
+      };
+
+  factory LeaderboardEntry.fromJson(Map<String, dynamic> json) {
+    return LeaderboardEntry(
+      userId: (json['userId'] ?? '').toString(),
+      username: (json['username'] ?? 'Player').toString(),
+      score: (json['score'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
 
 class LeaderboardService {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  static String? lastFirestoreError;
 
-  // Simpan / Update Skor Pemain ke Firebase
   Future<void> submitScore({
     required String userId,
     required String username,
     required int score,
   }) async {
-    try {
-      final userDoc = _firestore.collection('leaderboard').doc(userId);
-      final snapshot = await userDoc.get();
+    if (score <= 0) return;
 
-      if (snapshot.exists) {
-        final currentHighScore = snapshot.data()?['score'] ?? 0;
-        if (score > currentHighScore) {
-          await userDoc.update({
-            'score': score,
-            'updatedAt': FieldValue.serverTimestamp(),
-          });
-        }
-      } else {
-        await userDoc.set({
+    // 1. Simpan ke cache lokal terlebih dahulu
+    await _saveLocalScore(userId: userId, username: username, score: score);
+
+    // 2. Simpan ke Cloud Firestore
+    if (!isFirebaseInitialized) return;
+    try {
+      final docRef =
+          FirebaseFirestore.instance.collection('leaderboard').doc(userId);
+      final existing = await docRef.get();
+      final prevScore =
+          (existing.data()?['score'] as num?)?.toInt() ?? 0;
+
+      if (score >= prevScore) {
+        await docRef.set({
           'userId': userId,
           'username': username,
           'score': score,
           'updatedAt': FieldValue.serverTimestamp(),
-        });
+        }, SetOptions(merge: true));
       }
-    } catch (_) {}
-  }
-
-  // Dipanggil oleh leaderboard_screen.dart
-  Future<List<Map<String, dynamic>>> getTopScores() async {
-    try {
-      final snapshot = await _firestore
-          .collection('leaderboard')
-          .orderBy('score', descending: true)
-          .limit(10)
-          .get();
-      return snapshot.docs.map((doc) => doc.data()).toList();
-    } catch (_) {
-      return [];
+      lastFirestoreError = null;
+    } catch (e) {
+      lastFirestoreError = e.toString();
+      debugPrint('Leaderboard Firestore write error: $e');
     }
   }
 
-  // Stream Realtime untuk Leaderboard
-  Stream<List<Map<String, dynamic>>> getTopPlayersStream() {
-    return _firestore
-        .collection('leaderboard')
-        .orderBy('score', descending: true)
-        .limit(10)
-        .snapshots()
-        .map((snapshot) {
-      return snapshot.docs.map((doc) => doc.data()).toList();
-    });
+  Future<void> _saveLocalScore({
+    required String userId,
+    required String username,
+    required int score,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('bb_local_leaderboard') ?? '[]';
+    final List<dynamic> decoded = jsonDecode(raw);
+    final entries =
+        decoded.map((e) => LeaderboardEntry.fromJson(e)).toList();
+
+    final idx = entries.indexWhere((e) => e.userId == userId);
+    if (idx >= 0) {
+      final best = max(entries[idx].score, score);
+      entries[idx] = LeaderboardEntry(
+        userId: userId,
+        username: username,
+        score: best,
+      );
+    } else {
+      entries.add(LeaderboardEntry(
+        userId: userId,
+        username: username,
+        score: score,
+      ));
+    }
+
+    entries.sort((a, b) => b.score.compareTo(a.score));
+    await prefs.setString(
+      'bb_local_leaderboard',
+      jsonEncode(entries.map((e) => e.toJson()).toList()),
+    );
+  }
+
+  Future<List<LeaderboardEntry>> fetchTopScores() async {
+    final Map<String, LeaderboardEntry> merged = {};
+
+    // Ambil dari lokal
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('bb_local_leaderboard') ?? '[]';
+    final List<dynamic> decoded = jsonDecode(raw);
+    for (final item in decoded) {
+      final entry = LeaderboardEntry.fromJson(item);
+      merged[entry.userId] = entry;
+    }
+
+    // Ambil dari Cloud Firestore
+    if (isFirebaseInitialized) {
+      try {
+        final snapshot = await FirebaseFirestore.instance
+            .collection('leaderboard')
+            .orderBy('score', descending: true)
+            .limit(30)
+            .get();
+
+        for (final doc in snapshot.docs) {
+          final entry = LeaderboardEntry.fromJson(doc.data());
+          final key = entry.userId.isNotEmpty ? entry.userId : doc.id;
+          if (!merged.containsKey(key) || entry.score >= merged[key]!.score) {
+            merged[key] = LeaderboardEntry(
+              userId: key,
+              username: entry.username,
+              score: entry.score,
+            );
+          }
+        }
+        lastFirestoreError = null;
+      } catch (e) {
+        lastFirestoreError = e.toString();
+        debugPrint('Leaderboard Firestore read error: $e');
+      }
+    }
+
+    final result = merged.values.toList()
+      ..sort((a, b) => b.score.compareTo(a.score));
+    return result;
   }
 }

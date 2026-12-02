@@ -1,5 +1,7 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../../../app/constants/app_colors.dart';
+import '../../../main.dart';
 import '../data/leaderboard_service.dart';
 
 class LeaderboardScreen extends StatefulWidget {
@@ -10,10 +12,26 @@ class LeaderboardScreen extends StatefulWidget {
 }
 
 class _LeaderboardScreenState extends State<LeaderboardScreen> {
-  final LeaderboardService _leaderboardService = LeaderboardService();
+  final LeaderboardService _service = LeaderboardService();
+  late Future<List<LeaderboardEntry>> _scoresFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _scoresFuture = _service.fetchTopScores();
+  }
+
+  void _refresh() {
+    setState(() {
+      _scoresFuture = _service.fetchTopScores();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
+    final currentUid =
+        isFirebaseInitialized ? FirebaseAuth.instance.currentUser?.uid : null;
+
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -23,13 +41,18 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
           style: TextStyle(
             color: AppColors.primaryNeon,
             fontWeight: FontWeight.bold,
+            fontSize: 16,
           ),
         ),
-        centerTitle: true,
-        elevation: 0,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh, color: AppColors.primaryNeon),
+            onPressed: _refresh,
+          ),
+        ],
       ),
-      body: StreamBuilder<List<Map<String, dynamic>>>(
-        stream: _leaderboardService.getTopPlayersStream(),
+      body: FutureBuilder<List<LeaderboardEntry>>(
+        future: _scoresFuture,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(
@@ -37,106 +60,106 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
             );
           }
 
-          if (snapshot.hasError) {
-            return const Center(
-              child: Text(
-                'Gagal memuat data peringkat.',
-                style: TextStyle(color: Colors.white54),
-              ),
-            );
-          }
+          final entries = snapshot.data ?? [];
+          final firestoreErr = LeaderboardService.lastFirestoreError;
 
-          final players = snapshot.data ?? [];
-
-          if (players.isEmpty) {
-            return const Center(
-              child: Text(
-                'Belum ada skor tercatat.',
-                style: TextStyle(color: Colors.white54),
-              ),
-            );
-          }
-
-          return ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: players.length,
-            itemBuilder: (context, index) {
-              final player = players[index];
-              final username = player['username'] ?? 'Anonymous';
-              final score = player['score'] ?? 0;
-              final rank = index + 1;
-
-              return Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: rank == 1
-                        ? AppColors.accentYellow
-                        : rank == 2
-                            ? Colors.grey
-                            : rank == 3
-                                ? Colors.brown
-                                : Colors.white12,
-                    width: rank <= 3 ? 2 : 1,
+          return Column(
+            children: [
+              if (firestoreErr != null &&
+                  firestoreErr.contains('permission-denied'))
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.orangeAccent.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: Colors.orangeAccent),
+                  ),
+                  child: const Text(
+                    'Info: Firestore Rules di Firebase Console masih tertutup. Buka Firestore Database → Rules lalu ubah menjadi: allow read, write: if request.auth != null;',
+                    style: TextStyle(color: Colors.orangeAccent, fontSize: 11.5),
                   ),
                 ),
-                child: Row(
-                  children: [
-                    // Rank Badge
-                    Container(
-                      width: 32,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        color: rank == 1
-                            ? AppColors.accentYellow
-                            : rank == 2
-                                ? Colors.grey
-                                : rank == 3
-                                    ? Colors.brown
-                                    : Colors.white10,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Center(
+              Expanded(
+                child: entries.isEmpty
+                    ? const Center(
                         child: Text(
-                          '#$rank',
-                          style: TextStyle(
-                            color: rank <= 3 ? Colors.black : Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
-                          ),
+                          'Belum ada skor tercatat.',
+                          style: TextStyle(color: Colors.white54),
                         ),
-                      ),
-                    ),
-                    const SizedBox(width: 14),
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.all(16),
+                        itemCount: entries.length,
+                        itemBuilder: (context, index) {
+                          final item = entries[index];
+                          final rank = index + 1;
+                          final isMe =
+                              currentUid != null && item.userId == currentUid;
 
-                    // Username
-                    Expanded(
-                      child: Text(
-                        username,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                        ),
-                      ),
-                    ),
+                          Color rankColor = Colors.white70;
+                          if (rank == 1) rankColor = AppColors.accentYellow;
+                          if (rank == 2) rankColor = Colors.grey.shade300;
+                          if (rank == 3) rankColor = Colors.orangeAccent;
 
-                    // Score
-                    Text(
-                      '$score PTS',
-                      style: const TextStyle(
-                        color: AppColors.primaryNeon,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 14),
+                            decoration: BoxDecoration(
+                              color: isMe
+                                  ? AppColors.primaryNeon.withValues(alpha: 0.15)
+                                  : AppColors.surface,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: isMe
+                                    ? AppColors.primaryNeon
+                                    : (rank <= 3
+                                        ? rankColor.withValues(alpha: 0.5)
+                                        : Colors.white12),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                SizedBox(
+                                  width: 34,
+                                  child: Text(
+                                    '#$rank',
+                                    style: TextStyle(
+                                      color: rankColor,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 16,
+                                    ),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Text(
+                                    isMe
+                                        ? '${item.username} (Kamu)'
+                                        : item.username,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 15,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  '${item.score} pts',
+                                  style: TextStyle(
+                                    color: rankColor,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 16,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
                       ),
-                    ),
-                  ],
-                ),
-              );
-            },
+              ),
+            ],
           );
         },
       ),
