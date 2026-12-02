@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 
@@ -7,10 +8,14 @@ class AudioService {
   static final AudioPlayer _victoryPlayer = AudioPlayer();
   static final AudioPlayer _warningPlayer = AudioPlayer();
 
+  static const double _normalBgmVolume = 0.55;
+  static const double _duckedBgmVolume = 0.10;
+
   static bool _isMuted = false;
   static bool _isConfigured = false;
   static bool _isStartingBgm = false;
   static bool _isWarningActive = false;
+  static Timer? _duckTimer;
 
   static bool get isMuted => _isMuted;
 
@@ -53,6 +58,34 @@ class AudioService {
     }
   }
 
+  static Future<void> _syncBgmVolume() async {
+    if (_isMuted) return;
+    final bool isSfxDucking = _duckTimer != null && _duckTimer!.isActive;
+    final double targetVolume =
+        (_isWarningActive || isSfxDucking) ? _duckedBgmVolume : _normalBgmVolume;
+    try {
+      await _bgmPlayer.setVolume(targetVolume);
+    } catch (_) {}
+  }
+
+  static Future<void> _duckBgm({
+    Duration duration = const Duration(milliseconds: 900),
+    double duckVolume = _duckedBgmVolume,
+  }) async {
+    if (_isMuted) return;
+    _duckTimer?.cancel();
+    final double effectiveVolume =
+        _isWarningActive ? _duckedBgmVolume : duckVolume;
+    try {
+      await _bgmPlayer.setVolume(effectiveVolume);
+    } catch (_) {}
+
+    _duckTimer = Timer(duration, () async {
+      _duckTimer = null;
+      await _syncBgmVolume();
+    });
+  }
+
   static Future<void> _startBgmInternal() async {
     if (_isMuted || _isStartingBgm) return;
     if (_bgmPlayer.state == PlayerState.playing) return;
@@ -60,7 +93,9 @@ class AudioService {
     _isStartingBgm = true;
     try {
       await _bgmPlayer.setReleaseMode(ReleaseMode.loop);
-      await _bgmPlayer.setVolume(0.75);
+      await _bgmPlayer.setVolume(
+        _isWarningActive ? _duckedBgmVolume : _normalBgmVolume,
+      );
       await _bgmPlayer.play(AssetSource('audio/bgm.mp3'));
     } catch (e) {
       debugPrint('BGM play error: $e');
@@ -84,6 +119,8 @@ class AudioService {
   }
 
   static Future<void> pauseBGM() async {
+    _duckTimer?.cancel();
+    _duckTimer = null;
     try {
       await _bgmPlayer.pause();
       await stopWarning();
@@ -95,6 +132,7 @@ class AudioService {
     await _configurePlayers();
     try {
       if (_bgmPlayer.state == PlayerState.paused) {
+        await _syncBgmVolume();
         await _bgmPlayer.resume();
       } else if (_bgmPlayer.state != PlayerState.playing) {
         await _startBgmInternal();
@@ -105,6 +143,8 @@ class AudioService {
   }
 
   static Future<void> stopBGM() async {
+    _duckTimer?.cancel();
+    _duckTimer = null;
     try {
       await _bgmPlayer.stop();
       await stopWarning();
@@ -120,10 +160,16 @@ class AudioService {
     }
   }
 
-  static Future<void> _playSfx(String fileName, {double volume = 1.0}) async {
+  static Future<void> _playSfx(
+    String fileName, {
+    double volume = 1.0,
+    Duration duckDuration = const Duration(milliseconds: 900),
+    double duckVolume = _duckedBgmVolume,
+  }) async {
     if (_isMuted) return;
     await _configurePlayers();
     ensureBGMStarted();
+    await _duckBgm(duration: duckDuration, duckVolume: duckVolume);
     try {
       await _sfxPlayer.stop();
       await _sfxPlayer.setVolume(volume);
@@ -133,25 +179,50 @@ class AudioService {
     }
   }
 
-  static Future<void> playTapSFX() => _playSfx('tap.mp3', volume: 0.75);
+  static Future<void> playTapSFX() => _playSfx(
+        'tap.mp3',
+        volume: 0.9,
+        duckDuration: const Duration(milliseconds: 250),
+        duckVolume: 0.25,
+      );
 
-  static Future<void> playCorrectSFX() => _playSfx('correct.mp3', volume: 0.9);
+  static Future<void> playCorrectSFX() => _playSfx(
+        'correct.mp3',
+        volume: 1.0,
+        duckDuration: const Duration(milliseconds: 950),
+        duckVolume: _duckedBgmVolume,
+      );
 
-  static Future<void> playWrongSFX() => _playSfx('wrong.mp3', volume: 0.9);
+  static Future<void> playWrongSFX() => _playSfx(
+        'wrong.mp3',
+        volume: 1.0,
+        duckDuration: const Duration(milliseconds: 950),
+        duckVolume: _duckedBgmVolume,
+      );
 
   static Future<void> playGameOverSFX() async {
     await stopWarning();
-    await _playSfx('gameover.mp3', volume: 0.95);
+    await _playSfx(
+      'gameover.mp3',
+      volume: 1.0,
+      duckDuration: const Duration(milliseconds: 1600),
+      duckVolume: _duckedBgmVolume,
+    );
   }
 
   static Future<void> playCorrectWithBonusSFX() async {
     if (_isMuted) return;
-    await playCorrectSFX();
+    await _playSfx(
+      'correct.mp3',
+      volume: 1.0,
+      duckDuration: const Duration(milliseconds: 1500),
+      duckVolume: _duckedBgmVolume,
+    );
     await Future.delayed(const Duration(milliseconds: 380));
     if (_isMuted) return;
     try {
       await _victoryPlayer.stop();
-      await _victoryPlayer.setVolume(0.85);
+      await _victoryPlayer.setVolume(1.0);
       await _victoryPlayer.play(AssetSource('audio/record.mp3'));
     } catch (e) {
       debugPrint('Victory SFX error: $e');
@@ -174,12 +245,14 @@ class AudioService {
 
     if (!_isWarningActive) {
       _isWarningActive = true;
+      await _syncBgmVolume();
       try {
         await _warningPlayer.setReleaseMode(ReleaseMode.loop);
-        await _warningPlayer.setVolume(0.85);
+        await _warningPlayer.setVolume(0.95);
         await _warningPlayer.play(AssetSource('audio/warning.mp3'));
       } catch (e) {
         _isWarningActive = false;
+        await _syncBgmVolume();
         debugPrint('Warning loop error: $e');
       }
     }
@@ -191,5 +264,6 @@ class AudioService {
     try {
       await _warningPlayer.stop();
     } catch (_) {}
+    await _syncBgmVolume();
   }
 }

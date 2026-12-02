@@ -39,14 +39,16 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
     if (_checkedUsernamePrompt || !mounted) return;
     _checkedUsernamePrompt = true;
 
-    for (int i = 0; i < 10; i++) {
+    // Tunggu sampai data lokal & Firestore selesai dimuat penuh (maksimal 6 detik)
+    for (int i = 0; i < 60; i++) {
       if (ref.read(gameProvider.notifier).isProfileLoaded) break;
       await Future.delayed(const Duration(milliseconds: 100));
     }
     if (!mounted) return;
 
+    // Hanya tampilkan popup username jika akun benar-benar baru / belum punya username
     final gameState = ref.read(gameProvider);
-    if (gameState.username.isEmpty) {
+    if (gameState.username.trim().isEmpty) {
       final user =
           isFirebaseInitialized ? FirebaseAuth.instance.currentUser : null;
       final suggestion = (user?.displayName != null &&
@@ -478,7 +480,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
         : 'Mode Tamu (Guest)';
     final displayUsername = gameState.username.isNotEmpty
         ? gameState.username
-        : 'Belum diatur (Tap untuk isi)';
+        : 'Pemain Baru';
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -522,83 +524,54 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Bar Profil & Username untuk Leaderboard
-              InkWell(
-                onTap: () {
-                  AudioService.ensureBGMStarted();
-                  _showUsernameDialog(initialValue: gameState.username);
-                },
-                borderRadius: BorderRadius.circular(14),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: Colors.white12),
-                  ),
-                  child: Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 18,
-                        backgroundColor: accentColor.withValues(alpha: 0.2),
-                        child: Icon(Icons.person, color: accentColor, size: 20),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              displayUsername,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                              ),
+              // Kartu Profil Ringkas
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.white12),
+                ),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 18,
+                      backgroundColor: accentColor.withValues(alpha: 0.2),
+                      child: Icon(Icons.person, color: accentColor, size: 20),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            displayUsername,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              accountLabel,
-                              style: const TextStyle(
-                                color: Colors.white54,
-                                fontSize: 11,
-                              ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            accountLabel,
+                            style: const TextStyle(
+                              color: Colors.white54,
+                              fontSize: 11,
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: accentColor.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(Icons.edit, color: accentColor, size: 14),
-                            const SizedBox(width: 4),
-                            Text(
-                              'Username',
-                              style: TextStyle(
-                                color: accentColor,
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: 12),
 
               // Kartu Statistik Pemain
               Container(
-                padding: const EdgeInsets.symmetric(vertical: 16),
+                padding: const EdgeInsets.symmetric(vertical: 14),
                 decoration: BoxDecoration(
                   color: AppColors.surface,
                   borderRadius: BorderRadius.circular(16),
@@ -613,14 +586,14 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                       value: '${gameState.highScore}',
                       label: 'REKOR SKOR',
                     ),
-                    Container(width: 1, height: 36, color: Colors.white12),
+                    Container(width: 1, height: 34, color: Colors.white12),
                     _StatColumn(
                       icon: Icons.monetization_on,
                       iconColor: AppColors.accentYellow,
                       value: '${gameState.coins}',
                       label: 'TOTAL KOIN',
                     ),
-                    Container(width: 1, height: 36, color: Colors.white12),
+                    Container(width: 1, height: 34, color: Colors.white12),
                     _StatColumn(
                       icon: Icons.check_circle,
                       iconColor: Colors.greenAccent,
@@ -630,7 +603,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                   ],
                 ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 18),
 
               // 1. Pilih Sistem Bilangan
               const Text(
@@ -676,7 +649,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 18),
 
               // 2. Pilih Tingkat Kesulitan
               const Text(
@@ -733,7 +706,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
 
               // Kotak Penjelasan Aturan
               Container(
@@ -775,7 +748,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                   ],
                 ),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 16),
 
               // Tombol Mulai Bermain
               ElevatedButton.icon(
@@ -805,9 +778,9 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 22),
+              const SizedBox(height: 20),
 
-              // Fitur & Panduan Belajar
+              // Fitur & Panduan Belajar (Simetris: 2 Kartu Utama + 3 Kartu Panduan & Pengaturan)
               const Text(
                 'FITUR & PANDUAN BELAJAR',
                 style: TextStyle(
@@ -818,79 +791,84 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                 ),
               ),
               const SizedBox(height: 10),
-              GridView.count(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                crossAxisCount: 3,
-                crossAxisSpacing: 10,
-                mainAxisSpacing: 10,
-                childAspectRatio: 1.05,
+              Row(
                 children: [
-                  _LobbyMenuTile(
-                    icon: Icons.school,
-                    color: Colors.greenAccent,
-                    label: 'Cara Main',
-                    onTap: () {
-                      AudioService.ensureBGMStarted();
-                      showDialog(
-                        context: context,
-                        builder: (_) => const TutorialDialog(),
-                      );
-                    },
+                  Expanded(
+                    child: _LobbyMenuCard(
+                      icon: Icons.sports_esports,
+                      color: AppColors.accentYellow,
+                      label: 'Mode PvP',
+                      subtitle: 'Duel 2 Pemain',
+                      onTap: () {
+                        AudioService.ensureBGMStarted();
+                        _showPvpSetupDialog();
+                      },
+                    ),
                   ),
-                  _LobbyMenuTile(
-                    icon: Icons.menu_book,
-                    color: AppColors.secondaryNeon,
-                    label: 'Kamus Konversi',
-                    onTap: () {
-                      AudioService.ensureBGMStarted();
-                      showModalBottomSheet(
-                        context: context,
-                        isScrollControlled: true,
-                        backgroundColor: Colors.transparent,
-                        builder: (_) => const QuickReferenceSheet(),
-                      );
-                    },
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _LobbyMenuCard(
+                      icon: Icons.leaderboard,
+                      color: accentColor,
+                      label: 'Leaderboard',
+                      subtitle: 'Peringkat Global',
+                      onTap: () {
+                        AudioService.ensureBGMStarted();
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => const LeaderboardScreen()),
+                        );
+                      },
+                    ),
                   ),
-                  _LobbyMenuTile(
-                    icon: Icons.sports_esports,
-                    color: AppColors.accentYellow,
-                    label: 'Mode PvP',
-                    onTap: () {
-                      AudioService.ensureBGMStarted();
-                      _showPvpSetupDialog();
-                    },
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: _LobbyMenuTile(
+                      icon: Icons.school,
+                      color: Colors.greenAccent,
+                      label: 'Cara Main',
+                      onTap: () {
+                        AudioService.ensureBGMStarted();
+                        showDialog(
+                          context: context,
+                          builder: (_) => const TutorialDialog(),
+                        );
+                      },
+                    ),
                   ),
-                  _LobbyMenuTile(
-                    icon: Icons.leaderboard,
-                    color: accentColor,
-                    label: 'Leaderboard',
-                    onTap: () {
-                      AudioService.ensureBGMStarted();
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                            builder: (_) => const LeaderboardScreen()),
-                      );
-                    },
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _LobbyMenuTile(
+                      icon: Icons.menu_book,
+                      color: AppColors.secondaryNeon,
+                      label: 'Kamus Konversi',
+                      onTap: () {
+                        AudioService.ensureBGMStarted();
+                        showModalBottomSheet(
+                          context: context,
+                          isScrollControlled: true,
+                          backgroundColor: Colors.transparent,
+                          builder: (_) => const QuickReferenceSheet(),
+                        );
+                      },
+                    ),
                   ),
-                  _LobbyMenuTile(
-                    icon: Icons.settings,
-                    color: Colors.orangeAccent,
-                    label: 'Pengaturan',
-                    onTap: () {
-                      AudioService.ensureBGMStarted();
-                      _showSettingsDialog();
-                    },
-                  ),
-                  _LobbyMenuTile(
-                    icon: Icons.manage_accounts,
-                    color: Colors.cyanAccent,
-                    label: 'Edit Nama',
-                    onTap: () {
-                      AudioService.ensureBGMStarted();
-                      _showUsernameDialog(initialValue: gameState.username);
-                    },
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _LobbyMenuTile(
+                      icon: Icons.settings,
+                      color: Colors.orangeAccent,
+                      label: 'Pengaturan',
+                      onTap: () {
+                        AudioService.ensureBGMStarted();
+                        _showSettingsDialog();
+                      },
+                    ),
                   ),
                 ],
               ),
@@ -1052,6 +1030,74 @@ class _DifficultyChip extends StatelessWidget {
   }
 }
 
+class _LobbyMenuCard extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String label;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _LobbyMenuCard({
+    required this.icon,
+    required this.color,
+    required this.label,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: color.withValues(alpha: 0.35)),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, color: color, size: 22),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(
+                      color: Colors.white54,
+                      fontSize: 10.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _LobbyMenuTile extends StatelessWidget {
   final IconData icon;
   final Color color;
@@ -1071,6 +1117,7 @@ class _LobbyMenuTile extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
         decoration: BoxDecoration(
           color: AppColors.surface,
           borderRadius: BorderRadius.circular(12),
@@ -1079,7 +1126,7 @@ class _LobbyMenuTile extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, color: color, size: 26),
+            Icon(icon, color: color, size: 24),
             const SizedBox(height: 6),
             Text(
               label,

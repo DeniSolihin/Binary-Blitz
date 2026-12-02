@@ -90,68 +90,105 @@ class GameNotifier extends StateNotifier<GameState> {
   }
 
   Future<void> _loadProgressForUid(String uidKey, User? user) async {
-    final prefs = await SharedPreferences.getInstance();
+    try {
+      final prefs = await SharedPreferences.getInstance();
 
-    int savedCoins = prefs.getInt('bb_${uidKey}_coins') ?? 0;
-    int savedHighScore = prefs.getInt('bb_${uidKey}_high_score') ?? 0;
-    int savedTotalSolved = prefs.getInt('bb_${uidKey}_total_solved') ?? 0;
-    String savedTheme =
-        prefs.getString('bb_${uidKey}_active_theme') ?? 'default';
-    List<String> savedUnlocked =
-        prefs.getStringList('bb_${uidKey}_unlocked_themes') ?? ['default'];
-    String savedUsername = prefs.getString('bb_${uidKey}_username') ?? '';
+      int savedCoins = prefs.getInt('bb_${uidKey}_coins') ?? 0;
+      int savedHighScore = prefs.getInt('bb_${uidKey}_high_score') ?? 0;
+      int savedTotalSolved = prefs.getInt('bb_${uidKey}_total_solved') ?? 0;
+      String savedTheme =
+          prefs.getString('bb_${uidKey}_active_theme') ?? 'default';
+      List<String> savedUnlocked =
+          prefs.getStringList('bb_${uidKey}_unlocked_themes') ?? ['default'];
+      String savedUsername = prefs.getString('bb_${uidKey}_username') ?? '';
 
-    if (!mounted) return;
-    state = state.copyWith(
-      coins: savedCoins,
-      highScore: savedHighScore,
-      totalSolved: savedTotalSolved,
-      activeTheme: savedTheme,
-      unlockedThemes: savedUnlocked.isEmpty ? ['default'] : savedUnlocked,
-      username: savedUsername,
-    );
-    isProfileLoaded = true;
+      if (!mounted) return;
+      state = state.copyWith(
+        coins: savedCoins,
+        highScore: savedHighScore,
+        totalSolved: savedTotalSolved,
+        activeTheme: savedTheme,
+        unlockedThemes: savedUnlocked.isEmpty ? ['default'] : savedUnlocked,
+        username: savedUsername,
+      );
 
-    if (isFirebaseInitialized && user != null && !user.isAnonymous) {
-      try {
-        final doc = await FirebaseFirestore.instance
-            .collection('users')
-            .doc(uidKey)
-            .get()
-            .timeout(const Duration(seconds: 5));
-        if (doc.exists && doc.data() != null && mounted) {
-          final data = doc.data()!;
-          final remoteCoins = (data['coins'] as num?)?.toInt() ?? 0;
-          final remoteHigh = (data['highScore'] as num?)?.toInt() ?? 0;
-          final remoteSolved = (data['totalSolved'] as num?)?.toInt() ?? 0;
-          final remoteUsername = (data['username'] ?? '').toString().trim();
-          final remoteThemes = List<String>.from(
-              data['unlockedThemes'] ?? const ['default']);
+      // Sinkronkan penuh dari Firestore (koleksi users & leaderboard) sebelum menandai profil siap
+      if (isFirebaseInitialized && user != null && !user.isAnonymous) {
+        int remoteCoins = 0;
+        int remoteHigh = 0;
+        int remoteSolved = 0;
+        String remoteUsername = '';
+        List<String> remoteThemes = const ['default'];
 
-          final mergedUnlocked = <String>{
-            ...savedUnlocked,
-            ...remoteThemes,
-            'default',
-          }.toList();
-
-          final finalUsername =
-              savedUsername.isNotEmpty ? savedUsername : remoteUsername;
-
-          state = state.copyWith(
-            coins: max(savedCoins, remoteCoins),
-            highScore: max(savedHighScore, remoteHigh),
-            totalSolved: max(savedTotalSolved, remoteSolved),
-            unlockedThemes: mergedUnlocked,
-            username: finalUsername,
-          );
-          await _saveLocalOnly(uidKey);
+        try {
+          final doc = await FirebaseFirestore.instance
+              .collection('users')
+              .doc(uidKey)
+              .get()
+              .timeout(const Duration(seconds: 6));
+          if (doc.exists && doc.data() != null) {
+            final data = doc.data()!;
+            remoteCoins = (data['coins'] as num?)?.toInt() ?? 0;
+            remoteHigh = (data['highScore'] as num?)?.toInt() ?? 0;
+            remoteSolved = (data['totalSolved'] as num?)?.toInt() ?? 0;
+            remoteUsername = (data['username'] ?? '').toString().trim();
+            remoteThemes = List<String>.from(
+                data['unlockedThemes'] ?? const ['default']);
+          }
+        } catch (e) {
+          debugPrint('Firestore users fetch skipped: $e');
         }
-      } catch (e) {
-        debugPrint('User profile sync skipped: $e');
+
+        // Cadangan: cek juga dokumen leaderboard jika username pernah tersimpan di sana
+        if (savedUsername.isEmpty && remoteUsername.isEmpty) {
+          try {
+            final lbDoc = await FirebaseFirestore.instance
+                .collection('leaderboard')
+                .doc(uidKey)
+                .get()
+                .timeout(const Duration(seconds: 5));
+            if (lbDoc.exists && lbDoc.data() != null) {
+              final lbName =
+                  (lbDoc.data()!['username'] ?? '').toString().trim();
+              final lbScore =
+                  (lbDoc.data()!['score'] as num?)?.toInt() ?? 0;
+              if (lbName.isNotEmpty) {
+                remoteUsername = lbName;
+              }
+              remoteHigh = max(remoteHigh, lbScore);
+            }
+          } catch (e) {
+            debugPrint('Firestore leaderboard fallback skipped: $e');
+          }
+        }
+
+        if (!mounted) return;
+
+        final mergedUnlocked = <String>{
+          ...savedUnlocked,
+          ...remoteThemes,
+          'default',
+        }.toList();
+
+        final finalUsername =
+            savedUsername.isNotEmpty ? savedUsername : remoteUsername;
+
+        state = state.copyWith(
+          coins: max(savedCoins, remoteCoins),
+          highScore: max(savedHighScore, remoteHigh),
+          totalSolved: max(savedTotalSolved, remoteSolved),
+          unlockedThemes: mergedUnlocked,
+          username: finalUsername,
+        );
+        await _saveLocalOnly(uidKey);
       }
+    } finally {
+      isProfileLoaded = true;
     }
 
-    syncHighScoreToLeaderboard();
+    if (state.highScore > 0 || state.username.isNotEmpty) {
+      syncHighScoreToLeaderboard();
+    }
   }
 
   Future<void> setUsername(String newName) async {
