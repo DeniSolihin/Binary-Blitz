@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
@@ -21,7 +22,8 @@ class AuthService {
     }
     try {
       final cred = await _auth.signInAnonymously();
-      await _syncUserMetadataOnly(cred.user, isGuest: true);
+      // Tidak di-await: login tidak boleh macet kalau Firestore lambat/offline.
+      unawaited(_syncUserMetadataOnly(cred.user, isGuest: true));
       return cred;
     } on FirebaseAuthException catch (e) {
       lastError = 'Guest gagal [${e.code}]: ${e.message}';
@@ -68,7 +70,8 @@ class AuthService {
         cred = await _auth.signInWithCredential(credential);
       }
 
-      await _syncUserMetadataOnly(cred.user, isGuest: false);
+      // Tidak di-await: login tidak boleh macet kalau Firestore lambat/offline.
+      unawaited(_syncUserMetadataOnly(cred.user, isGuest: false));
       return cred;
     } on FirebaseAuthException catch (e) {
       lastError = 'Firebase [${e.code}]: ${e.message}';
@@ -86,13 +89,21 @@ class AuthService {
   Future<void> _syncUserMetadataOnly(User? user, {required bool isGuest}) async {
     if (user == null) return;
     try {
-      await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .set({
         'uid': user.uid,
         'email': user.email ?? '',
         'isGuest': isGuest,
         'lastLoginAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
-    } catch (_) {}
+      }, SetOptions(merge: true)).timeout(const Duration(seconds: 10));
+      debugPrint('[BB] META ok users/${user.uid}');
+    } on TimeoutException {
+      debugPrint('[BB] META timeout users/${user.uid} (masih antre di cache)');
+    } catch (e) {
+      debugPrint('[BB] META ERR users/${user.uid}: $e');
+    }
   }
 
   Future<void> signOut() async {
@@ -101,7 +112,9 @@ class AuthService {
       if (!kIsWeb) {
         await _googleSignIn.signOut();
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BB] signOut Google ERR: $e');
+    }
     await _auth.signOut();
   }
 }

@@ -229,7 +229,7 @@ class GameNotifier extends StateNotifier<GameState> {
       final snap = await FirebaseFirestore.instance
           .collection('users')
           .doc(uidKey)
-          .get()
+          .get(const GetOptions(source: Source.server))
           .timeout(const Duration(seconds: 12));
       r.readOk = true;
       final data = snap.data();
@@ -257,7 +257,7 @@ class GameNotifier extends StateNotifier<GameState> {
       final lbDoc = await FirebaseFirestore.instance
           .collection('leaderboard')
           .doc(uidKey)
-          .get()
+          .get(const GetOptions(source: Source.server))
           .timeout(const Duration(seconds: 12));
       final lbData = lbDoc.data();
       if (lbDoc.exists && lbData != null) {
@@ -306,19 +306,19 @@ class GameNotifier extends StateNotifier<GameState> {
             ..updatedAt = local.updatedAt)
           : local;
 
-      final _Profile? r = remote?.profile;
+      final _Profile r = remote?.profile ?? _Profile();
       final bool remoteWins = remote != null &&
           remote.readOk &&
           remote.hasStats &&
-          r!.updatedAt > local.updatedAt;
+          r.updatedAt > local.updatedAt;
 
-      final _Profile winner = remoteWins ? r! : mine;
-      final _Profile? other = remoteWins ? mine : r;
+      final _Profile winner = remoteWins ? r : mine;
+      final _Profile other = remoteWins ? mine : r;
 
       // highScore & totalSolved: hanya boleh naik.
       final int lbScore = remote?.lbScore ?? 0;
-      final int high = max(mine.highScore, max(r?.highScore ?? 0, lbScore));
-      final int solved = max(mine.totalSolved, r?.totalSolved ?? 0);
+      final int high = max(mine.highScore, max(r.highScore, lbScore));
+      final int solved = max(mine.totalSolved, r.totalSolved);
 
       // coins/tema/username: ikuti sumber yang paling baru.
       final int coins = winner.coins;
@@ -326,13 +326,13 @@ class GameNotifier extends StateNotifier<GameState> {
       final Set<String> unlockedSet = {
         'default',
         ...mine.unlocked,
-        ...(r?.unlocked ?? const <String>[]),
+        ...r.unlocked,
       };
       final String theme =
           unlockedSet.contains(winner.theme) ? winner.theme : 'default';
 
       String username = winner.username.trim();
-      if (username.isEmpty) username = (other?.username ?? '').trim();
+      if (username.isEmpty) username = other.username.trim();
       if (username.isEmpty) username = remote?.lbUsername ?? '';
 
       final bool accountExists = mine.hasData ||
@@ -349,7 +349,7 @@ class GameNotifier extends StateNotifier<GameState> {
       debugPrint('$_tag SYNC uid=$uidKey '
           'remoteOk=${remote?.readOk} userDoc=${remote?.userDocExists} '
           'remoteStats=${remote?.hasStats} remoteWins=$remoteWins '
-          'remote(coins=${r?.coins} high=${r?.highScore} solved=${r?.totalSolved} ts=${r?.updatedAt}) '
+          'remote(coins=${r.coins} high=${r.highScore} solved=${r.totalSolved} ts=${r.updatedAt}) '
           'lb(exists=${remote?.lbExists} score=$lbScore) '
           'local(coins=${local.coins} high=${local.highScore} solved=${local.totalSolved} ts=${local.updatedAt}) '
           '=> final(coins=$coins high=$high solved=$solved)');
@@ -367,15 +367,14 @@ class GameNotifier extends StateNotifier<GameState> {
       _remoteReadOk = remote?.readOk ?? false;
 
       if (accountExists) {
-        final int stamp = max(mine.updatedAt, r?.updatedAt ?? 0);
-        final int useStamp = stamp > 0 ? stamp : _now();
+        final int useStamp = max(mine.updatedAt, r.updatedAt);
         await _saveLocal(uidKey, useStamp);
 
         if (remote != null && remote.readOk) {
           final bool needWrite = !remote.hasStats ||
               !remoteWins ||
-              high > (r?.highScore ?? 0) ||
-              solved > (r?.totalSolved ?? 0);
+              high > r.highScore ||
+              solved > r.totalSolved;
           if (needWrite) {
             await _writeRemote(uidKey, useStamp);
           }
@@ -417,29 +416,60 @@ class GameNotifier extends StateNotifier<GameState> {
     }
   }
 
+  /// Menulis users/{uid} lewat transaksi (selalu membaca dari server):
+  /// - highScore & totalSolved tidak pernah diturunkan,
+  /// - coins/tema/username hanya menimpa jika stempel klien >= stempel server,
+  /// - tema yang sudah dibuka digabung (union).
   Future<void> _writeRemote(String uidKey, int stamp) async {
-    final snapshot = <String, dynamic>{
-      'uid': uidKey,
-      if (state.username.isNotEmpty) 'username': state.username,
-      'coins': state.coins,
-      'highScore': state.highScore,
-      'totalSolved': state.totalSolved,
-      'activeTheme': state.activeTheme,
-      'unlockedThemes': state.unlockedThemes,
-      'clientUpdatedAt': stamp,
-      'updatedAt': FieldValue.serverTimestamp(),
-    };
+    final ref = FirebaseFirestore.instance.collection('users').doc(uidKey);
+    final myHigh = state.highScore;
+    final mySolved = state.totalSolved;
+    final myCoins = state.coins;
+    final myTheme = state.activeTheme;
+    final myUsername = state.username;
+    final myUnlocked = List<String>.from(state.unlockedThemes);
+
     try {
-      await FirebaseFirestore.instance
-          .collection('users')
-          .doc(uidKey)
-          .set(snapshot, SetOptions(merge: true))
-          .timeout(const Duration(seconds: 10));
+      await FirebaseFirestore.instance.runTransaction((tx) async {
+        final snap = await tx.get(ref);
+        final data = snap.data();
+        final bool srvHasStats = data != null &&
+            (data.containsKey('highScore') ||
+                data.containsKey('coins') ||
+                data.containsKey('totalSolved'));
+        final int srvHigh = _toInt(data?['highScore']);
+        final int srvSolved = _toInt(data?['totalSolved']);
+        final int srvStamp = _toInt(data?['clientUpdatedAt']);
+
+        final Set<String> themes = {'default', ...myUnlocked};
+        final srvThemes = data?['unlockedThemes'];
+        if (srvThemes is List) {
+          themes.addAll(srvThemes.map((e) => e.toString()));
+        }
+
+        final bool oursIsNewer = !srvHasStats || stamp >= srvStamp;
+        final out = <String, dynamic>{
+          'uid': uidKey,
+          'highScore': max(myHigh, srvHigh),
+          'totalSolved': max(mySolved, srvSolved),
+          'unlockedThemes': themes.toList(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        };
+        if (oursIsNewer) {
+          out['coins'] = myCoins;
+          out['activeTheme'] = myTheme;
+          out['clientUpdatedAt'] = stamp;
+          if (myUsername.isNotEmpty) out['username'] = myUsername;
+        } else {
+          debugPrint(
+              '$_tag SAVE: data server lebih baru (ts=$srvStamp > $stamp), coins/tema server dipertahankan');
+        }
+        tx.set(ref, out, SetOptions(merge: true));
+      }).timeout(const Duration(seconds: 15));
       debugPrint(
-          '$_tag SAVE ok users/$uidKey high=${state.highScore} coins=${state.coins} solved=${state.totalSolved}');
+          '$_tag SAVE ok users/$uidKey high=$myHigh coins=$myCoins solved=$mySolved ts=$stamp');
     } on TimeoutException {
-      debugPrint(
-          '$_tag SAVE timeout users/$uidKey (penulisan masih antre di cache Firestore)');
+      debugPrint('$_tag SAVE timeout users/$uidKey');
     } catch (e) {
       debugPrint('$_tag ERROR SAVE users/$uidKey: $e');
     }
