@@ -21,7 +21,7 @@ class AuthService {
     }
     try {
       final cred = await _auth.signInAnonymously();
-      await _syncUserProfile(cred.user, isGuest: true);
+      await _syncUserMetadataOnly(cred.user, isGuest: true);
       return cred;
     } on FirebaseAuthException catch (e) {
       lastError = 'Guest gagal [${e.code}]: ${e.message}';
@@ -68,7 +68,7 @@ class AuthService {
         cred = await _auth.signInWithCredential(credential);
       }
 
-      await _syncUserProfile(cred.user, isGuest: false);
+      await _syncUserMetadataOnly(cred.user, isGuest: false);
       return cred;
     } on FirebaseAuthException catch (e) {
       lastError = 'Firebase [${e.code}]: ${e.message}';
@@ -81,23 +81,17 @@ class AuthService {
     }
   }
 
-  Future<void> _syncUserProfile(User? user, {required bool isGuest}) async {
+  // Hanya menyimpan metadata email/isGuest dengan merge: true
+  // tanpa menyentuh username, coins, highScore, maupun totalSolved.
+  Future<void> _syncUserMetadataOnly(User? user, {required bool isGuest}) async {
     if (user == null) return;
     try {
-      final docRef =
-          FirebaseFirestore.instance.collection('users').doc(user.uid);
-      final snap = await docRef.get();
-      if (!snap.exists) {
-        await docRef.set({
-          'uid': user.uid,
-          'username': isGuest
-              ? 'Guest_${user.uid.substring(0, 5)}'
-              : (user.displayName ?? 'Player'),
-          'email': user.email ?? '',
-          'isGuest': isGuest,
-          'createdAt': FieldValue.serverTimestamp(),
-        });
-      }
+      await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
+        'uid': user.uid,
+        'email': user.email ?? '',
+        'isGuest': isGuest,
+        'lastLoginAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
     } catch (_) {}
   }
 

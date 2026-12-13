@@ -44,16 +44,56 @@ class GameNotifier extends StateNotifier<GameState> {
             username: '',
           ),
         ) {
+    _bootstrap();
+  }
+
+  Future<void> _bootstrap() async {
+    // 1. Segera muat data lokal terakhir yang tersimpan di HP sebelum auth selesai
+    await _loadLastKnownLocal();
+
     if (isFirebaseInitialized) {
       final current = FirebaseAuth.instance.currentUser;
       if (current != null) {
-        _onAuthChanged(current);
+        await _onAuthChanged(current);
       }
       _authSub = FirebaseAuth.instance.authStateChanges().listen((user) {
-        _onAuthChanged(user);
+        if (user != null) {
+          _onAuthChanged(user);
+        }
       });
     } else {
-      _loadProgressForUid('guest_local', null);
+      await _loadProgressForUid('guest_local', null);
+    }
+  }
+
+  Future<void> _loadLastKnownLocal() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final lastUid = prefs.getString('bb_last_uid');
+      if (lastUid == null || lastUid.isEmpty) return;
+
+      final coins = prefs.getInt('bb_${lastUid}_coins') ?? 0;
+      final high = prefs.getInt('bb_${lastUid}_high_score') ?? 0;
+      final solved = prefs.getInt('bb_${lastUid}_total_solved') ?? 0;
+      final theme = prefs.getString('bb_${lastUid}_active_theme') ?? 'default';
+      final unlocked =
+          prefs.getStringList('bb_${lastUid}_unlocked_themes') ?? ['default'];
+      final uname = prefs.getString('bb_${lastUid}_username') ?? '';
+
+      if (!mounted) return;
+      if (coins > 0 || high > 0 || solved > 0 || uname.isNotEmpty) {
+        hasExistingProfile = true;
+        state = state.copyWith(
+          coins: max(state.coins, coins),
+          highScore: max(state.highScore, high),
+          totalSolved: max(state.totalSolved, solved),
+          activeTheme: theme,
+          unlockedThemes: unlocked.isEmpty ? ['default'] : unlocked,
+          username: uname.isNotEmpty ? uname : state.username,
+        );
+      }
+    } catch (e) {
+      debugPrint('Bootstrap local load error: $e');
     }
   }
 
@@ -72,6 +112,7 @@ class GameNotifier extends StateNotifier<GameState> {
     return 'Player_${uidKey.substring(0, min(5, uidKey.length))}';
   }
 
+  // Dipanggil HANYA saat user menekan tombol Logout secara eksplisit
   void resetForLogout() {
     _timer?.cancel();
     _freezeTimer?.cancel();
@@ -91,27 +132,35 @@ class GameNotifier extends StateNotifier<GameState> {
     );
   }
 
-  Future<void> _onAuthChanged(User? user) async {
-    if (user == null) {
-      resetForLogout();
-      return;
-    }
-
+  Future<void> _onAuthChanged(User user) async {
     final uidKey = _resolveUid(user);
-    // Jika UID sama dengan yang sedang aktif/dimuat, JANGAN reset ke 0
-    if (_activeUid == uidKey) return;
+    if (_activeUid == uidKey && loadedUid == uidKey) return;
+
+    // Jika ganti ke akun berbeda, bersihkan state di memori (bukan di storage)
+    if (_activeUid != null && _activeUid != uidKey) {
+      state = state.copyWith(
+        score: 0,
+        coins: 0,
+        highScore: 0,
+        totalSolved: 0,
+        activeTheme: 'default',
+        unlockedThemes: const ['default'],
+        username: '',
+        isGameOver: false,
+        clearPowerMessage: true,
+      );
+    }
 
     _activeUid = uidKey;
     loadedUid = null;
-    hasExistingProfile = false;
     await _loadProgressForUid(uidKey, user);
   }
 
   Future<void> _loadProgressForUid(String uidKey, User? user) async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('bb_last_uid', uidKey);
 
-      // 1. Baca penyimpanan lokal berdasarkan UID
       int savedCoins = prefs.getInt('bb_${uidKey}_coins') ?? 0;
       int savedHighScore = prefs.getInt('bb_${uidKey}_high_score') ?? 0;
       int savedTotalSolved = prefs.getInt('bb_${uidKey}_total_solved') ?? 0;
@@ -122,17 +171,21 @@ class GameNotifier extends StateNotifier<GameState> {
       String savedUsername = prefs.getString('bb_${uidKey}_username') ?? '';
       bool savedHasProfile = prefs.getBool('bb_${uidKey}_has_profile') ?? false;
 
-      // Cadangan penyimpanan lokal berdasarkan email (jika UID berubah)
       final emailKey = user?.email?.toLowerCase().trim();
       if (emailKey != null && emailKey.isNotEmpty) {
-        savedCoins = max(savedCoins, prefs.getInt('bb_email_${emailKey}_coins') ?? 0);
-        savedHighScore = max(savedHighScore, prefs.getInt('bb_email_${emailKey}_high_score') ?? 0);
-        savedTotalSolved = max(savedTotalSolved, prefs.getInt('bb_email_${emailKey}_total_solved') ?? 0);
+        savedCoins =
+            max(savedCoins, prefs.getInt('bb_email_${emailKey}_coins') ?? 0);
+        savedHighScore = max(savedHighScore,
+            prefs.getInt('bb_email_${emailKey}_high_score') ?? 0);
+        savedTotalSolved = max(savedTotalSolved,
+            prefs.getInt('bb_email_${emailKey}_total_solved') ?? 0);
         if (savedUsername.isEmpty) {
-          savedUsername = prefs.getString('bb_email_${emailKey}_username') ?? '';
+          savedUsername =
+              prefs.getString('bb_email_${emailKey}_username') ?? '';
         }
         if (!savedHasProfile) {
-          savedHasProfile = prefs.getBool('bb_email_${emailKey}_has_profile') ?? false;
+          savedHasProfile =
+              prefs.getBool('bb_email_${emailKey}_has_profile') ?? false;
         }
       }
 
@@ -140,9 +193,9 @@ class GameNotifier extends StateNotifier<GameState> {
         savedHasProfile = true;
       }
 
-      if (!mounted || _activeUid != uidKey) return;
+      if (!mounted) return;
 
-      hasExistingProfile = savedHasProfile;
+      hasExistingProfile = hasExistingProfile || savedHasProfile;
       state = state.copyWith(
         coins: max(state.coins, savedCoins),
         highScore: max(state.highScore, savedHighScore),
@@ -152,7 +205,6 @@ class GameNotifier extends StateNotifier<GameState> {
         username: savedUsername.isNotEmpty ? savedUsername : state.username,
       );
 
-      // 2. Sinkronisasi dengan Firestore ('users' dan 'leaderboard')
       if (isFirebaseInitialized && user != null && !user.isAnonymous) {
         int remoteCoins = 0;
         int remoteHigh = 0;
@@ -203,7 +255,7 @@ class GameNotifier extends StateNotifier<GameState> {
           }),
         ]);
 
-        if (!mounted || _activeUid != uidKey) return;
+        if (!mounted) return;
 
         final mergedUnlocked = <String>{
           ...state.unlockedThemes,
@@ -238,7 +290,8 @@ class GameNotifier extends StateNotifier<GameState> {
             ? state.activeTheme
             : (savedTheme != 'default' ? savedTheme : remoteTheme);
 
-        final bool accountExists = savedHasProfile ||
+        final bool accountExists = hasExistingProfile ||
+            savedHasProfile ||
             userDocExists ||
             lbDocExists ||
             finalUsername.isNotEmpty ||
@@ -276,9 +329,7 @@ class GameNotifier extends StateNotifier<GameState> {
         }
       }
     } finally {
-      if (_activeUid == uidKey) {
-        loadedUid = uidKey;
-      }
+      loadedUid = uidKey;
     }
 
     if (state.highScore > 0 || state.username.isNotEmpty) {
@@ -327,6 +378,7 @@ class GameNotifier extends StateNotifier<GameState> {
     bool markHasProfile = false,
   }) async {
     final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('bb_last_uid', uidKey);
     await prefs.setInt('bb_${uidKey}_coins', state.coins);
     await prefs.setInt('bb_${uidKey}_high_score', state.highScore);
     await prefs.setInt('bb_${uidKey}_total_solved', state.totalSolved);
