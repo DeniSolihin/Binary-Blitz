@@ -224,6 +224,7 @@ class GameNotifier extends StateNotifier<GameState> {
 
   Future<_Remote> _readRemote(String uidKey) async {
     final r = _Remote();
+    final sw = Stopwatch()..start();
 
     try {
       final snap = await FirebaseFirestore.instance
@@ -269,12 +270,37 @@ class GameNotifier extends StateNotifier<GameState> {
       debugPrint('$_tag ERROR baca leaderboard/$uidKey: $e');
     }
 
+    debugPrint(
+        '$_tag READ selesai ${sw.elapsedMilliseconds}ms readOk=${r.readOk} hasStats=${r.hasStats} lbExists=${r.lbExists}');
     return r;
   }
 
   // ---------------------------------------------------------------------------
   // Load + merge
   // ---------------------------------------------------------------------------
+
+  /// Pembacaan pertama tepat setelah login/instal ulang sering gagal sementara
+  /// (koneksi Firestore belum siap / token auth belum terpasang). Ulangi
+  /// sebentar sebelum menyimpulkan bahwa data pemain memang kosong.
+  Future<_Remote> _readRemoteWithRetry(String uidKey) async {
+    _Remote r = await _readRemote(uidKey);
+    for (int attempt = 1; attempt <= 3; attempt++) {
+      // Mencurigakan: gagal baca, atau leaderboard ada tapi statistik tidak ada.
+      final bool suspicious = !r.readOk || (!r.hasStats && r.lbExists);
+      if (!suspicious || !mounted) break;
+      debugPrint(
+          '$_tag RETRY baca remote #$attempt (readOk=${r.readOk} hasStats=${r.hasStats} lbExists=${r.lbExists})');
+      if (attempt == 1 && mounted && r.lbScore > state.highScore) {
+        // Skor dari leaderboard sudah pasti: tampilkan segera tanpa menunggu retry.
+        state = state.copyWith(highScore: r.lbScore);
+      }
+      await Future.delayed(
+          Duration(milliseconds: const [0, 400, 1000, 2000][attempt]));
+      if (!mounted) break;
+      r = await _readRemote(uidKey);
+    }
+    return r;
+  }
 
   Future<void> _loadProgressForUid(String uidKey, User? user) async {
     _remoteReadOk = false;
@@ -286,7 +312,8 @@ class GameNotifier extends StateNotifier<GameState> {
       final bool same = loadedUid == uidKey;
 
       final bool wantRemote = _canUseRemote(user);
-      final _Remote? remote = wantRemote ? await _readRemote(uidKey) : null;
+      final _Remote? remote =
+          wantRemote ? await _readRemoteWithRetry(uidKey) : null;
 
       if (!mounted) {
         debugPrint('$_tag LOAD dibatalkan: notifier sudah di-dispose');
