@@ -48,6 +48,13 @@ class GameNotifier extends StateNotifier<GameState> {
     _bootstrap();
   }
 
+  int _toInt(dynamic value) {
+    if (value == null) return 0;
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return int.tryParse(value.toString()) ?? 0;
+  }
+
   Future<void> _bootstrap() async {
     await _loadLastKnownLocal();
 
@@ -109,9 +116,9 @@ class GameNotifier extends StateNotifier<GameState> {
       final lastUid = prefs.getString('bb_last_uid');
       if (lastUid == null || lastUid.isEmpty) return;
 
-      final coins = prefs.getInt('bb_${lastUid}_coins') ?? 0;
-      final high = prefs.getInt('bb_${lastUid}_high_score') ?? 0;
-      final solved = prefs.getInt('bb_${lastUid}_total_solved') ?? 0;
+      final coins = _toInt(prefs.get('bb_${lastUid}_coins'));
+      final high = _toInt(prefs.get('bb_${lastUid}_high_score'));
+      final solved = _toInt(prefs.get('bb_${lastUid}_total_solved'));
       final theme = prefs.getString('bb_${lastUid}_active_theme') ?? 'default';
       final unlocked =
           prefs.getStringList('bb_${lastUid}_unlocked_themes') ?? ['default'];
@@ -173,9 +180,9 @@ class GameNotifier extends StateNotifier<GameState> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('bb_last_uid', uidKey);
 
-      int savedCoins = prefs.getInt('bb_${uidKey}_coins') ?? 0;
-      int savedHighScore = prefs.getInt('bb_${uidKey}_high_score') ?? 0;
-      int savedTotalSolved = prefs.getInt('bb_${uidKey}_total_solved') ?? 0;
+      int savedCoins = _toInt(prefs.get('bb_${uidKey}_coins'));
+      int savedHighScore = _toInt(prefs.get('bb_${uidKey}_high_score'));
+      int savedTotalSolved = _toInt(prefs.get('bb_${uidKey}_total_solved'));
       String savedTheme =
           prefs.getString('bb_${uidKey}_active_theme') ?? 'default';
       List<String> savedUnlocked =
@@ -185,12 +192,18 @@ class GameNotifier extends StateNotifier<GameState> {
 
       final emailKey = user?.email?.toLowerCase().trim();
       if (emailKey != null && emailKey.isNotEmpty) {
-        savedCoins =
-            max(savedCoins, prefs.getInt('bb_email_${emailKey}_coins') ?? 0);
-        savedHighScore = max(savedHighScore,
-            prefs.getInt('bb_email_${emailKey}_high_score') ?? 0);
-        savedTotalSolved = max(savedTotalSolved,
-            prefs.getInt('bb_email_${emailKey}_total_solved') ?? 0);
+        savedCoins = max(
+          savedCoins,
+          _toInt(prefs.get('bb_email_${emailKey}_coins')),
+        );
+        savedHighScore = max(
+          savedHighScore,
+          _toInt(prefs.get('bb_email_${emailKey}_high_score')),
+        );
+        savedTotalSolved = max(
+          savedTotalSolved,
+          _toInt(prefs.get('bb_email_${emailKey}_total_solved')),
+        );
         if (savedUsername.isEmpty) {
           savedUsername =
               prefs.getString('bb_email_${emailKey}_username') ?? '';
@@ -230,42 +243,42 @@ class GameNotifier extends StateNotifier<GameState> {
         String lbUsername = '';
         bool lbDocExists = false;
 
-        await Future.wait([
-          FirebaseFirestore.instance
+        try {
+          final userDoc = await FirebaseFirestore.instance
               .collection('users')
               .doc(uidKey)
               .get()
-              .timeout(const Duration(seconds: 12))
-              .then((doc) {
-            if (doc.exists && doc.data() != null) {
-              userDocExists = true;
-              final data = doc.data()!;
-              remoteCoins = (data['coins'] as num?)?.toInt() ?? 0;
-              remoteHigh = (data['highScore'] as num?)?.toInt() ?? 0;
-              remoteSolved = (data['totalSolved'] as num?)?.toInt() ?? 0;
-              remoteUsername = (data['username'] ?? '').toString().trim();
-              remoteTheme = (data['activeTheme'] ?? 'default').toString();
-              remoteThemes = List<String>.from(
-                  data['unlockedThemes'] ?? const ['default']);
-            }
-          }).catchError((e) {
-            debugPrint('Firestore users fetch error: $e');
-          }),
-          FirebaseFirestore.instance
+              .timeout(const Duration(seconds: 12));
+          if (userDoc.exists && userDoc.data() != null) {
+            userDocExists = true;
+            final data = userDoc.data()!;
+            remoteCoins = _toInt(data['coins']);
+            remoteHigh = _toInt(data['highScore']);
+            remoteSolved = _toInt(data['totalSolved']);
+            remoteUsername = (data['username'] ?? '').toString().trim();
+            remoteTheme = (data['activeTheme'] ?? 'default').toString();
+            remoteThemes = List<String>.from(
+                data['unlockedThemes'] ?? const ['default']);
+          }
+        } catch (e) {
+          debugPrint('Firestore users fetch error: $e');
+        }
+
+        try {
+          final lbDoc = await FirebaseFirestore.instance
               .collection('leaderboard')
               .doc(uidKey)
               .get()
-              .timeout(const Duration(seconds: 12))
-              .then((lbDoc) {
-            if (lbDoc.exists && lbDoc.data() != null) {
-              lbDocExists = true;
-              lbUsername = (lbDoc.data()!['username'] ?? '').toString().trim();
-              lbScore = (lbDoc.data()!['score'] as num?)?.toInt() ?? 0;
-            }
-          }).catchError((e) {
-            debugPrint('Firestore leaderboard fetch error: $e');
-          }),
-        ]);
+              .timeout(const Duration(seconds: 12));
+          if (lbDoc.exists && lbDoc.data() != null) {
+            lbDocExists = true;
+            final lbData = lbDoc.data()!;
+            lbUsername = (lbData['username'] ?? '').toString().trim();
+            lbScore = _toInt(lbData['score']);
+          }
+        } catch (e) {
+          debugPrint('Firestore leaderboard fetch error: $e');
+        }
 
         if (!mounted) return;
 
@@ -327,17 +340,22 @@ class GameNotifier extends StateNotifier<GameState> {
         await _saveLocalOnly(uidKey, user, markHasProfile: accountExists);
 
         if (accountExists) {
-          await FirebaseFirestore.instance.collection('users').doc(uidKey).set({
-            'username': finalUsername,
-            'coins': finalCoins,
-            'highScore': finalHighScore,
-            'totalSolved': finalTotalSolved,
-            'activeTheme': finalTheme,
-            'unlockedThemes': mergedUnlocked,
-            'updatedAt': FieldValue.serverTimestamp(),
-          }, SetOptions(merge: true)).catchError((e) {
+          try {
+            await FirebaseFirestore.instance
+                .collection('users')
+                .doc(uidKey)
+                .set({
+              'username': finalUsername,
+              'coins': finalCoins,
+              'highScore': finalHighScore,
+              'totalSolved': finalTotalSolved,
+              'activeTheme': finalTheme,
+              'unlockedThemes': mergedUnlocked,
+              'updatedAt': FieldValue.serverTimestamp(),
+            }, SetOptions(merge: true)).timeout(const Duration(seconds: 10));
+          } catch (e) {
             debugPrint('Firestore user sync error: $e');
-          });
+          }
         }
       }
     } finally {
