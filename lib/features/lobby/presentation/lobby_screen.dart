@@ -44,7 +44,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
     final expectedUid =
         (user != null && user.uid.isNotEmpty) ? user.uid : 'guest_local';
 
-    for (int i = 0; i < 80; i++) {
+    for (int i = 0; i < 120; i++) {
       if (ref.read(gameProvider.notifier).loadedUid == expectedUid) break;
       await Future.delayed(const Duration(milliseconds: 100));
     }
@@ -54,7 +54,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
     if (notifier.loadedUid != expectedUid) return;
 
     final gameState = ref.read(gameProvider);
-    if (gameState.username.trim().isEmpty) {
+    if (gameState.username.trim().isEmpty && !notifier.hasExistingProfile) {
       final suggestion = (user?.displayName != null &&
               user!.displayName!.trim().isNotEmpty)
           ? user.displayName!.trim()
@@ -484,7 +484,9 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
         : 'Mode Tamu (Guest)';
     final displayUsername = gameState.username.isNotEmpty
         ? gameState.username
-        : 'Pemain Baru';
+        : ((user?.displayName != null && user!.displayName!.trim().isNotEmpty)
+            ? user.displayName!.trim()
+            : 'Pemain Baru');
 
     return Scaffold(
       backgroundColor: AppColors.background,
