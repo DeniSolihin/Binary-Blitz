@@ -22,6 +22,7 @@ class GameNotifier extends StateNotifier<GameState> {
   String? _activeUid;
   String? loadedUid;
   bool hasExistingProfile = false;
+  bool _isLoadingNow = false;
 
   GameNotifier()
       : super(
@@ -48,21 +49,57 @@ class GameNotifier extends StateNotifier<GameState> {
   }
 
   Future<void> _bootstrap() async {
-    // 1. Segera muat data lokal terakhir yang tersimpan di HP sebelum auth selesai
     await _loadLastKnownLocal();
 
     if (isFirebaseInitialized) {
       final current = FirebaseAuth.instance.currentUser;
       if (current != null) {
-        await _onAuthChanged(current);
+        await ensureProfileSynced(force: true);
       }
       _authSub = FirebaseAuth.instance.authStateChanges().listen((user) {
         if (user != null) {
-          _onAuthChanged(user);
+          ensureProfileSynced(force: false);
         }
       });
     } else {
       await _loadProgressForUid('guest_local', null);
+    }
+  }
+
+  /// Dipanggil setiap kali LobbyScreen terbuka atau user login
+  Future<void> ensureProfileSynced({bool force = false}) async {
+    if (!isFirebaseInitialized) {
+      await _loadProgressForUid('guest_local', null);
+      return;
+    }
+
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    final uidKey = _resolveUid(user);
+    if (_isLoadingNow) return;
+    if (!force && _activeUid == uidKey && loadedUid == uidKey) return;
+
+    if (_activeUid != null && _activeUid != uidKey) {
+      state = state.copyWith(
+        score: 0,
+        coins: 0,
+        highScore: 0,
+        totalSolved: 0,
+        activeTheme: 'default',
+        unlockedThemes: const ['default'],
+        username: '',
+        isGameOver: false,
+        clearPowerMessage: true,
+      );
+    }
+
+    _activeUid = uidKey;
+    _isLoadingNow = true;
+    try {
+      await _loadProgressForUid(uidKey, user);
+    } finally {
+      _isLoadingNow = false;
     }
   }
 
@@ -112,7 +149,6 @@ class GameNotifier extends StateNotifier<GameState> {
     return 'Player_${uidKey.substring(0, min(5, uidKey.length))}';
   }
 
-  // Dipanggil HANYA saat user menekan tombol Logout secara eksplisit
   void resetForLogout() {
     _timer?.cancel();
     _freezeTimer?.cancel();
@@ -130,30 +166,6 @@ class GameNotifier extends StateNotifier<GameState> {
       isGameOver: false,
       clearPowerMessage: true,
     );
-  }
-
-  Future<void> _onAuthChanged(User user) async {
-    final uidKey = _resolveUid(user);
-    if (_activeUid == uidKey && loadedUid == uidKey) return;
-
-    // Jika ganti ke akun berbeda, bersihkan state di memori (bukan di storage)
-    if (_activeUid != null && _activeUid != uidKey) {
-      state = state.copyWith(
-        score: 0,
-        coins: 0,
-        highScore: 0,
-        totalSolved: 0,
-        activeTheme: 'default',
-        unlockedThemes: const ['default'],
-        username: '',
-        isGameOver: false,
-        clearPowerMessage: true,
-      );
-    }
-
-    _activeUid = uidKey;
-    loadedUid = null;
-    await _loadProgressForUid(uidKey, user);
   }
 
   Future<void> _loadProgressForUid(String uidKey, User? user) async {
@@ -315,7 +327,7 @@ class GameNotifier extends StateNotifier<GameState> {
         await _saveLocalOnly(uidKey, user, markHasProfile: accountExists);
 
         if (accountExists) {
-          FirebaseFirestore.instance.collection('users').doc(uidKey).set({
+          await FirebaseFirestore.instance.collection('users').doc(uidKey).set({
             'username': finalUsername,
             'coins': finalCoins,
             'highScore': finalHighScore,

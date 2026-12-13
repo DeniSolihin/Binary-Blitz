@@ -26,11 +26,12 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
   bool _checkedUsernamePrompt = false;
   bool _isUsernameDialogOpen = false;
 
-  @override
+ @override
   void initState() {
     super.initState();
     AudioService.playBGM();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await ref.read(gameProvider.notifier).ensureProfileSynced(force: true);
       _promptUsernameIfNeeded();
     });
   }
